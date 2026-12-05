@@ -133,4 +133,12 @@ public class DebugSoundTests
         engine.Render(new short[8]);
         Assert.False(engine.IsPlaying);
     }
+
+    [Fact]
+    public void MissingAssetsDirGivesExitCodeOneNotAnException()
+    {
+        Func<string> missing = () => throw new DirectoryNotFoundException("no Assets");
+        Assert.Equal(1, XargonNET.Engine.DebugSound.List(1, missing));
+        Assert.Equal(1, XargonNET.Engine.DebugSound.Play(13, 1, missing));
+    }
 }

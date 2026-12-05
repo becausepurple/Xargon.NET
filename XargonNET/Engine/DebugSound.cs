@@ -17,14 +17,21 @@ public static class DebugSound
         return "?";
     }
 
-    private static SampleBank? LoadBank(int episode)
+    private static SampleBank? LoadBank(int episode, Func<string>? findAssetsDir)
     {
         if (episode < 1 || episode > 3)
         {
             Console.WriteLine($"Invalid episode {episode} (valid: 1-3).");
             return null;
         }
-        string path = Path.Combine(AssetSet.FindAssetsDir(), $"AUDIO.XR{episode}");
+        string dir;
+        try { dir = (findAssetsDir ?? AssetSet.FindAssetsDir)(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"Assets directory not found: {ex.Message}");
+            return null;
+        }
+        string path = Path.Combine(dir, $"AUDIO.XR{episode}");
         var bank = SampleBank.Load(path);
         if (bank.Count == 0)
         {
@@ -34,9 +41,9 @@ public static class DebugSound
         return bank;
     }
 
-    public static int List(int episode)
+    public static int List(int episode, Func<string>? findAssetsDir = null)
     {
-        var bank = LoadBank(episode);
+        var bank = LoadBank(episode, findAssetsDir);
         if (bank is null) return 1;
         Console.WriteLine($"AUDIO.XR{episode}: {bank.Count} samples");
         for (int id = 1; id <= Snd.Max; id++)
@@ -48,9 +55,9 @@ public static class DebugSound
         return 0;
     }
 
-    public static int Play(int id, int episode)
+    public static int Play(int id, int episode, Func<string>? findAssetsDir = null)
     {
-        var bank = LoadBank(episode);
+        var bank = LoadBank(episode, findAssetsDir);
         if (bank is null) return 1;
         if (id < 1 || id > Snd.Max)
         {
