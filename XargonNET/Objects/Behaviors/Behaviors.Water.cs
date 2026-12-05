@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -38,12 +39,14 @@ public sealed partial class Behaviors
                 if (z == 0)
                 {
                     _w.POuch(2, 2 /*die_fish*/);
+                    _w.PlaySound(4, Snd.EnemyKill1);
                     _w.Explode2(n);
                     _w.KillObj(n);
                     return 1;
                 }
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill1);
                     _w.Explode2(n);
                     _w.AddObj(ObjectKind.Bullet, p.X - 4, p.Y + 8, -4, -2);
                     _w.AddObj(ObjectKind.Bullet, p.X - 4, p.Y + 8, -4, 0);
@@ -106,7 +109,11 @@ public sealed partial class Behaviors
             case Msg.Update:
                 if (p.State >= 2)
                 {
-                    if (p.StateCount == 0) _w.AddScore(KindDefs.Get(ObjectKind.BadFish).Score, p.X, p.Y);
+                    if (p.StateCount == 0)
+                    {
+                        _w.PlaySound(4, Snd.FishDie);
+                        _w.AddScore(KindDefs.Get(ObjectKind.BadFish).Score, p.X, p.Y);
+                    }
                     _w.Fishdo(n, p.X, p.Y + 2);
                     if (++p.StateCount >= 20) _w.KillObj(n);
                     return 1;
@@ -124,6 +131,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy3);
                     _w.Explode1(p.X, p.Y, 4, 1);
                     _w.KillObj(z); // faithful: fireball consumed too
                 }

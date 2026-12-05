@@ -1,4 +1,5 @@
 using XargonNET.Assets;
+using XargonNET.Audio;
 using XargonNET.Video;
 
 namespace XargonNET.Objects;
@@ -128,17 +129,25 @@ public sealed class Player
             {
                 _om.TakeInv(Inv.Fire);
                 _om.AddObj(ObjectKind.Fireball, p.X - 8 + (p.Info1 > 0 ? 16 : 0), p.Y + 8, p.Info1 * 8, 0);
+                _om.PlaySound(2, Snd.FireBrth);
             }
+            else _om.PlaySound(1, Snd.Error);
         }
         else if (_om.InvCount(Inv.Rock) > 0)
         {
             if (_om.CountKind(34) < _om.InvCount(Inv.Rock))
+            {
                 _om.AddObj(ObjectKind.Rock, p.X + 4, p.Y + 8, p.Info1 * 6, -8);
+                _om.PlaySound(2, Snd.RockBounce);
+            }
+            else _om.PlaySound(1, Snd.Error);
         }
         else if (_om.CountKind(36) < _om.InvCount(Inv.Laser))
         {
             _om.AddObj(ObjectKind.Laser, p.X + 4 + (p.Info1 > 0 ? 4 : 0), p.Y + 18 + (p.Yd == 3 ? 12 : 0), p.Info1 * 6, 0);
+            _om.PlaySound(2, Snd.Shoot);
         }
+        else _om.PlaySound(1, Snd.Error);
     }
 
     private int UpdateStand(Obj p, Controls c, ref int peeky)
@@ -190,6 +199,7 @@ public sealed class Player
         {
             c.Fire2Off = 1; p.State = StJumping;
             p.Yd = -(16 + 4 * _om.InvCount(Inv.Jump)); p.SubState = 0; p.Xd = c.Dx1; // jump boots add height
+            _om.PlaySound(2, Snd.Jump);
         }
         else if (c.Dy1 != 0)
         {
@@ -256,6 +266,7 @@ public sealed class Player
                         p.State = StStand; p.Counter = 6;
                         p.StateCount = (p.Yd >= 16 ? -7 : -4) + (c.Dx1 != 0 ? 1 : 0);
                         p.Xd = 0; p.Yd = 0;
+                        _om.PlaySound(2, Snd.Land);
                     }
                 }
                 else
@@ -277,7 +288,7 @@ public sealed class Player
                 p.Counter = 0;
                 _om.MoveObj(0, p.X + c.Dx1 * 8, p.Y);
                 p.State = StJumping; p.SubState = 2; p.Xd = c.Dx1;
-                if (c.Fire2 != 0) { c.Fire2Off = 1; p.Yd = -16; }
+                if (c.Fire2 != 0) { c.Fire2Off = 1; p.Yd = -16; _om.PlaySound(2, Snd.Jump); }
                 else p.Yd = -4;
             }
         }

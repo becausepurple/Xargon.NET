@@ -81,19 +81,23 @@ public sealed class InventoryWindow
     private readonly PopupWindows _popups;
 
     public InventoryWindow(VgaScreen screen, Func<ShapeManager> shapes, Func<TextRenderer> text,
-        SdlPresenter? presenter, PopupWindows popups)
+        SdlPresenter? presenter, PopupWindows popups, ISoundHost? sound = null)
     {
         _screen = screen;
         _shapes = shapes;
         _text = text;
         _presenter = presenter;
         _popups = popups;
+        _sound = sound ?? NullSoundHost.Instance;
     }
+
+    private readonly ISoundHost _sound;
 
     /// <summary>inv_win(): the window over the current screen, then rest(). Does nothing if the window was already
     /// closed (a modal has no auto-dismiss). The caller's next level frame repaints the area (moddrawboard).</summary>
     public void Show(InventoryCounts counts)
     {
+        InterfaceSounds.PopupOpened(_sound); // inv_win:1009 (drawwin, then snd_play)
         if (_popups.QuitLatched) return;
         Render(_screen, _shapes(), _text(), counts);
         _presenter?.Present(_screen);

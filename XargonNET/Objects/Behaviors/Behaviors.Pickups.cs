@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Text;
 using XargonNET.Assets;
 
@@ -39,21 +40,30 @@ public sealed partial class Behaviors
                         while (_w.InvCount(Inv.Laser) < 5) _w.AddInv(Inv.Laser);
                         Effects.SetRapidFirePalette(_w.Screen);
                         _w.Txt("You now have RAPID FIRE", 3, 0);
+                        _w.PlaySound(3, Snd.GetToken);
                         break;
                     case 2: case 6: case 8: case 14:
                         if (_w.Hints.Fruit) { _w.Hints.Fruit = false; _w.TextMsg(38); } // first fruit: dotextmsg(38)
                         if (_w.Pl.Fruit < 16) _w.Pl.Fruit++;
                         _w.Pl.FruitIcon = p.State switch { 2 => 0, 6 => 1, 8 => 2, _ => 3 };
+                        _w.PlaySound(3, Snd.GetFruit);
                         break;
+                    case 3: case 18: _w.PlaySound(3, Snd.Bonus); break;
+                    case 7: case 23: _w.PlaySound(3, Snd.Bonus2); break;
+                    case 19: _w.PlaySound(3, Snd.GetKey); break;
                     case 9: if (epic == 0) _w.AddInv(Inv.Epic);
                         _w.Txt("HINT: Collect EPIC poolballs in order for bonus", 3, 0);
+                        _w.PlaySound(3, Snd.GetHeart);
                         _w.AddObj(ObjectKind.Flash, p.X - 1, p.Y - 3, 0, 0); break;
                     case 10: if (epic == 1) _w.AddInv(Inv.Epic);
+                        _w.PlaySound(3, Snd.GetHeart);
                         _w.AddObj(ObjectKind.Flash, p.X - 1, p.Y - 3, 0, 0); break;
                     case 11: if (epic == 2) _w.AddInv(Inv.Epic);
+                        _w.PlaySound(3, Snd.GetHeart);
                         _w.AddObj(ObjectKind.Flash, p.X - 1, p.Y - 3, 0, 0); break;
                     case 12:
-                        if (epic == 3) _w.Txt("Special EPIC bonus: 4,000 Points!", 3, 0);
+                        if (epic == 3) { _w.Txt("Special EPIC bonus: 4,000 Points!", 3, 0); _w.PlaySound(3, Snd.GetKey); }
+                        else _w.PlaySound(3, Snd.GetHeart);
                         _w.AddObj(ObjectKind.Flash, p.X - 1, p.Y - 3, 0, 0); break;
                     case 13: // journal entry
                         _w.TextMsg(p.Counter, PopupStyle.Dialog); // dotextmsg(counter, dialog) journal page
@@ -61,7 +71,9 @@ public sealed partial class Behaviors
                     case 28:
                         for (int c = 0; c < 5; c++) if (_w.InvCount(Inv.Fire) < 9) _w.AddInv(Inv.Fire);
                         _w.Txt("You now have 5 FIREBALLS--Use them wisely", 3, 0);
+                        _w.PlaySound(3, Snd.GetToken);
                         break;
+                    default: _w.PlaySound(3, Snd.Bonus); break;
                 }
                 if (p.State < 9 || p.State > 12)
                     _w.AddObj(ObjectKind.Flash, p.X + (p.Xd == 1 ? 5 : 1), p.Y, 0, 1);
@@ -90,6 +102,7 @@ public sealed partial class Behaviors
                         _w.TryMove(n, p.X, Floor16(p.Y + p.Yd - 1) + (16 - KindDefs.Get(ObjectKind.Box).Yl));
                     return 1;
                 }
+                if (p.Yd != 0) _w.PlaySound(2, Snd.BouldLand);
                 p.Yd = 0;
                 break;
             case Msg.Draw:
@@ -101,6 +114,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0 && p.SubState == 1)
                 {
                     BoxReward(p);
+                    _w.PlaySound(3, Snd.StalagCrash);
                     _w.Explode1(p.X, p.Y, 4, 0);
                     if (p.Yd != 0) _w.AddScore(50, p.X, p.Y);
                     _w.KillObj(n);
@@ -137,6 +151,7 @@ public sealed partial class Behaviors
             case 10: _w.Obj(_w.AddObj(ObjectKind.Token, p.X, p.Y, 0, 0)).State = 8; break; // token
             case 11: _w.AddObj(ObjectKind.Emerald, p.X, p.Y, 0, 0); break; // emerald
             case 12:
+                _w.PlaySound(4, Snd.EnemyKill1);
                 for (int dx = -32; dx <= 32; dx += 16) _w.AddObj(ObjectKind.Fire, p.X + dx, p.Y - 16, 0, 0);
                 break;
             case 13: break;
@@ -154,6 +169,7 @@ public sealed partial class Behaviors
             case Msg.Touch:
                 if (z != 0) return 0;
                 if (_w.Pl.Emeralds < 99) _w.Pl.Emeralds++;
+                _w.PlaySound(3, Snd.Emeralds);
                 int er = Collect(n, 1, -2, 1);
                 if (_w.Hints.Emerald) { _w.Hints.Emerald = false; _w.TextMsg(39); } // first emerald: dotextmsg(39)
                 return er;
@@ -174,6 +190,7 @@ public sealed partial class Behaviors
                 if (z != 0) return 0;
                 if (_w.Pl.Health < 5) _w.Pl.Health++;
                 int r = Collect(n, -1, -3, 0);
+                _w.PlaySound(3, Snd.GetHeart);
                 if (_w.Hints.Heart) { _w.Hints.Heart = false; _w.Txt("HEARTS GIVE YOU HEALTH", 7, 0); }
                 return r;
         }
@@ -189,6 +206,7 @@ public sealed partial class Behaviors
             case Msg.Draw: _w.DrawSprite(sh + p.State, p.X, p.Y); break;
             case Msg.Touch:
                 if (z != 0) return 0;
+                _w.PlaySound(3, Snd.Emeralds);
                 return Collect(n, -1, -1, 1);
         }
         return 0;
@@ -209,6 +227,7 @@ public sealed partial class Behaviors
                 if (p.ZapHold == 1)
                 {
                     _w.AddObj(ObjectKind.Flash, p.X - 3, p.Y - 2, 0, 0); _w.KillObj(n);
+                    _w.PlaySound(3, Snd.GetKey);
                     _w.Txt(GameStrings.InvKeyMsg[p.State], 3, 0);
                     return 1;
                 }
@@ -228,7 +247,8 @@ public sealed partial class Behaviors
             case Msg.Touch:
                 if (z != 0) return 0;
                 _w.AddScore(25, p.X, p.Y);
-                if (++p.State > 12) { _w.Explode1(p.X, p.Y, 5, 0); _w.KillObj(n); }
+                if (++p.State > 12) { _w.Explode1(p.X, p.Y, 5, 0); _w.KillObj(n); _w.PlaySound(3, Snd.StalagCrash); }
+                else _w.PlaySound(3, Snd.GetFruit);
                 return 1;
         }
         return 0;
@@ -263,13 +283,15 @@ public sealed partial class Behaviors
                 if (IsXfmToken(p.State))
                 {
                     // Transform tokens change the hero's form and stay inert (substate 1), not killed.
-                    // (snd_splash/snd_bee/snd_stalagcrash dropped.)
                     p.SubState = 1;
+                    // msg_token: splash (fish), bee (bird), stalagcrash (revert to hero), all priority 5.
+                    _w.PlaySound(5, p.State switch { 6 => Snd.Splash, 5 => Snd.Bee, _ => Snd.StalagCrash });
                     _w.PlayerXfm(p.State);
                 }
                 else
                 {
                     _w.Txt(GameStrings.InvGetMsg[p.State], 3, 0);
+                    _w.PlaySound(3, Snd.GetToken);
                     _w.AddObj(ObjectKind.Flash, p.X - 1, p.Y - 3, 0, 0);
                     if (p.State == 4)
                     {
@@ -301,6 +323,7 @@ public sealed partial class Behaviors
                 {
                     _w.TextMsg(p.State switch { 0 => 8, 1 => 9, _ => 10 }); // dotextmsg(8/9/10) before addinv
                     _w.AddInv(p.State switch { 0 => Inv.Icon1, 1 => Inv.Icon2, _ => Inv.Icon3 });
+                    _w.PlaySound(3, Snd.GetIcon);
                     return Collect(n, -1, -1, 1);
                 }
                 break;

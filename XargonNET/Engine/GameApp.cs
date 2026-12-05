@@ -1,4 +1,5 @@
 using SDL3;
+using XargonNET.Audio;
 using XargonNET.Assets;
 using XargonNET.Objects;
 using XargonNET.Ui;
@@ -45,6 +46,13 @@ public sealed class GameApp : IDisposable
     private TextInputBox _nameInput = null!;       // winput modal (high-score and save-slot names)
     private SaveLoadFlow _saveLoad = null!;        // savegame()/loadgame() decisions over the slot window
     private HintFlags _hints = new();           // first-time hints, reset per episode mount
+    // Always targets the CURRENT _sound: UI built once in Init (popups, windows, menus) must not capture an engine that
+    // the next episode mount replaces.
+    private ISoundHost _liveSound = null!;
+    private int _soundEpisode; // episode _sound was built for (0 = placeholder engine)
+    private SoundEngine _sound = new(SampleBank.Empty); // per-episode digitised SFX, rebuilt on every episode mount
+    private AudioOutput? _audio;                // the one SDL playback stream (null = silent); its engine is swapped on a mount
+    private bool _audioTried;                   // open the device once; a failure keeps the game silent
     private readonly HotkeyState _hot = new();  // granny/noise/debug + the F7/Z streak (process-lifetime globals in the C)
 
     public bool Init()
@@ -65,11 +73,12 @@ public sealed class GameApp : IDisposable
         _presenter = new SdlPresenter(_renderer);
         // The blocking text-popup host (dotextmsg). It reads the current episode's shapes/text/text bank
         // lazily so it stays correct across episode mounts, and composes over the live _screen.
+        _liveSound = new ForwardingSoundHost(() => _sound);
         _popups = new PopupWindows(_screen, () => _shapes, () => _text, () => _assets.Text,
-            _presenter, _clock, _controls, _keys, () => _quit = true, () => _quit);
+            _presenter, _clock, _controls, _keys, () => _quit = true, () => _quit, _liveSound);
         _nameInput = new TextInputBox(_screen, () => _text, _presenter, _clock, _controls, _keys,
             () => _quit = true, () => _quit, _window);
-        _inventory = new InventoryWindow(_screen, () => _shapes, () => _text, _presenter, _popups);
+        _inventory = new InventoryWindow(_screen, () => _shapes, () => _text, _presenter, _popups, _liveSound);
         // One process-wide per-user store and read-modify-write config holder: high scores and save-slot names share
         // config.xrE, so every writer goes through this HighScoreStore (a name can never clobber the scores).
         var userStore = UserDataStore.Default();
@@ -77,7 +86,7 @@ public sealed class GameApp : IDisposable
         _highScores = new HighScoreWindow(_screen, () => _shapes, () => _text, _presenter, _popups, _nameInput,
             configStore, () => _episode);
         var slotWindow = new SaveLoadWindow(_screen, () => _shapes, () => _text, _presenter, _clock, _controls, _keys,
-            () => _quit = true, () => _quit, () => configStore.Load(_episode).SaveNames);
+            () => _quit = true, () => _quit, () => configStore.Load(_episode).SaveNames, _liveSound);
         _saveLoad = new SaveLoadFlow(userStore, configStore, () => _episode, _popups,
             pick: (title, blank) => AtBaseRate(() => slotWindow.Pick(title, blank)),
             askName: (slot, existing) => AtBaseRate(() => AskSaveName(slot, existing)),
@@ -100,7 +109,30 @@ public sealed class GameApp : IDisposable
         _shapes = new ShapeManager(_assets.Graphics);
         _text = new TextRenderer(_shapes);
         _hints = new HintFlags(); // first_* reset only on an episode mount (open question 5 ruling)
+        MountSound(episode);
     }
+
+    /// <summary>Build the episode's sample bank and engine and point the (single, long-lived) audio output at it.
+    /// The output's engine reference is volatile and Render takes the engine's own lock, so the swap needs no reopen.</summary>
+    private void MountSound(int episode)
+    {
+        if (!NeedsSoundRebuild(_soundEpisode, episode))
+        {
+            ApplyNoise(); // same episode re-entered (e.g. back from the main menu): keep the engine so a playing sample is not cut off
+            return;
+        }
+        _soundEpisode = episode;
+        _sound = new SoundEngine(SampleBank.Load(Path.Combine(_assetsDir, $"AUDIO.XR{episode}")));
+        ApplyNoise();
+        if (_audio is not null) _audio.Engine = _sound;
+        else if (!_audioTried) { _audioTried = true; _audio = AudioOutput.TryOpen(_sound); }
+    }
+
+    /// <summary>The engine is rebuilt only when none exists yet (0) or the episode changed.</summary>
+    internal static bool NeedsSoundRebuild(int builtFor, int episode) => builtFor != episode;
+
+    /// <summary>NOISE (soundf) gates new sound requests only; mirror the hotkey state into the engine.</summary>
+    private void ApplyNoise() => _sound.Noise = _hot.Noise;
 
     public void Run()
     {
@@ -125,6 +157,7 @@ public sealed class GameApp : IDisposable
     {
         var menu = new Menu(MainMenuText, MainMenuKeys, 1, 8, 24, 11, 8, 24, 1);
         LoadBackdrop();
+        InterfaceSounds.MainMenuEntered(_liveSound); // mainmenu:868 (after loadboard/statwin, before the loop)
         int sel = 0;
         DrawMenuFrame(menu, sel, 0);
         FadeIn();
@@ -144,6 +177,7 @@ public sealed class GameApp : IDisposable
             if (result == MenuResult.Exit) return; // EXIT confirmed -> back to episode selector
             if (result == MenuResult.Continue) continue; // askquit answered No: the modal is just drawn over the live frame
             LoadBackdrop();
+            InterfaceSounds.AfterMainMenuChoice(_liveSound, chosen); // (L: HandleMenuChoice returns only after a completed load) // mainmenu:887/897/904/912, after loadboard("intro")
             DrawMenuFrame(menu, sel, 0);
             FadeIn();
         }
@@ -167,9 +201,9 @@ public sealed class GameApp : IDisposable
                 // Auto-repeat never selects (a repeating Q that opened this menu must not read as QUIT); held
                 // arrows keep moving. Left/Right move like Up/Down (domenu: cur += dx1+dy1).
                 var input = Menu.Translate(e.Key.Key, e.Key.Repeat);
-                if (input.Move != 0) sel = Menu.MoveSelection(sel, input.Move, menu.ItemCount);
+                if (input.Move != 0) sel = InterfaceSounds.MenuMoved(_liveSound, sel, input.Move, menu.ItemCount); // domenu:839
                 char chosen = Menu.ResolveKey(input.Key, menu.Keytab, sel, escKey);
-                if (chosen != '\0') return chosen;
+                if (chosen != '\0') { InterfaceSounds.MenuChosen(_liveSound); return chosen; } // domenu:860
             }
 
             frame++;
@@ -232,7 +266,7 @@ public sealed class GameApp : IDisposable
         _board = _assets.LoadBoard("INTRO");
         Effects.ApplyForBoard(_screen, _board);
         _objects = new ObjectManager(_board, _shapes, _assets.Info, _screen, episode: _episode)
-        { Text = _text, Popups = _popups, Hints = _hints };
+        { Text = _text, Popups = _popups, Sound = _sound, Hints = _hints };
         _ = new Behaviors(_objects);
         _player = null; // menu backdrop has no controllable player
         _mapHero = null;
@@ -263,7 +297,7 @@ public sealed class GameApp : IDisposable
         _pl.Level = LevelSession.MapLevel;
         _session = new LevelSession(name => _assets.LoadBoard(name.ToUpperInvariant()),
             _shapes, _assets.Info, _screen, _gameVp, _pl, _text, _episode)
-        { Popups = _popups, Hints = _hints };
+        { Popups = _popups, Sound = _sound, Hints = _hints };
         AdoptWorld(loaded is null ? _session.Load("MAP") : _session.LoadSaved(loaded, loaded.Player));
         if (loaded is not null) DrawLevel(); // drawboard() before fadein: the screen still holds the menu frame
         FadeIn();
@@ -346,6 +380,7 @@ public sealed class GameApp : IDisposable
     {
         _clock.TicksPerFrame = 1; // domenu ticks at the base rate whatever the granny pace
         var menu = GameMenuDefs.CreateGameMenu();
+        InterfaceSounds.GameMenuOpened(_liveSound); // gamemenu:1066
         int sel = 0;
         // Every option (including GRANNY/NOISE) sets done=1 in the C, so the menu runs exactly once; the toggled
         // state shows the next time it opens. 'R' (also Esc) just closes.
@@ -362,7 +397,7 @@ public sealed class GameApp : IDisposable
                 case GameMenuAction.Inventory: HandleInventory(); break;
                 case GameMenuAction.Buy: HandleBuy(); break;
                 case GameMenuAction.Granny: _hot.Granny = !_hot.Granny; break;
-                case GameMenuAction.Noise: _hot.Noise = !_hot.Noise; break;
+                case GameMenuAction.Noise: _hot.Noise = !_hot.Noise; ApplyNoise(); break;
             }
         }
         // Closing hygiene shared with PopupWindows.Dismiss: no held key may leak into play (the Q that opened
@@ -379,6 +414,7 @@ public sealed class GameApp : IDisposable
     /// reason it raised (QUIT GAME from the menu), or <see cref="GameOver.None"/>.</summary>
     private GameOver RunHotkey(HotkeyAction action)
     {
+        InterfaceSounds.Hotkey(_liveSound, action, GameFlow.IsOnMap(_objects)); // play:1208 (S, on the map) / :1215 (L)
         switch (action)
         {
             case HotkeyAction.Help: AtBase(() => _popups.TextMessage(1, PopupStyle.Plain)); break;   // F1: dotextmsg(1,0)
@@ -388,7 +424,7 @@ public sealed class GameApp : IDisposable
                 if (!_quit) Hotkeys.ApplyCheat(_objects);
                 break;
             case HotkeyAction.ToggleGranny: _clock.TicksPerFrame = _hot.TicksPerFrame; break; // state flipped by Decide
-            case HotkeyAction.ToggleNoise: break; // soundf only gates digitised SFX; no audio yet, state is stored
+            case HotkeyAction.ToggleNoise: ApplyNoise(); break; // soundf gates new digitised SFX (the hotkey already flipped _hot.Noise)
             case HotkeyAction.ToggleDebug: break; // debug only swaps the score field for coreleft() in the C: flag stored only
             case HotkeyAction.Save: AtBase(HandleSave); break;
             case HotkeyAction.Load: AtBase(HandleLoad); break;
@@ -458,6 +494,7 @@ public sealed class GameApp : IDisposable
     private void RunBuyMenu()
     {
         var menu = GameMenuDefs.CreateBuyMenu();
+        InterfaceSounds.BuyMenuOpened(_liveSound); // buymenu:926 - once, before the purchase loop
         _clock.TicksPerFrame = 1; // domenu ticks at the base rate whatever the granny pace
         while (!_quit)
         {
@@ -593,7 +630,7 @@ public sealed class GameApp : IDisposable
         var board = _assets.LoadBoard(boardName);
         Effects.ApplyForBoard(_screen, board);
         var objects = new ObjectManager(board, _shapes, _assets.Info, _screen, episode: _episode)
-        { Text = _text, Popups = _popups, Hints = _hints };
+        { Text = _text, Popups = _popups, Sound = _sound, Hints = _hints };
         _ = new Behaviors(objects);
         RunPageView(board, objects, startPage);
     }
@@ -734,6 +771,8 @@ public sealed class GameApp : IDisposable
 
     public void Dispose()
     {
+        _audio?.Dispose(); // destroys the stream before the engine is dropped
+        _audio = null;
         _presenter?.Dispose();
         if (_renderer != IntPtr.Zero) SDL.DestroyRenderer(_renderer);
         if (_window != IntPtr.Zero) SDL.DestroyWindow(_window);

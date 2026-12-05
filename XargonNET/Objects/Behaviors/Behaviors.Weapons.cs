@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -21,7 +22,11 @@ public sealed partial class Behaviors
                 p.SubState += _w.TryBreakWall(n, p.X + p.Xd, p.Y + p.Yd) * 10;
                 if (_w.JustMove(n, p.X + p.Xd, p.Y) == 0) p.Xd = -p.Xd;
                 int c = Floor16(p.Y + p.Yd) + 16 - p.Yl;
-                if (_w.JustMove(n, p.X, p.Y + p.Yd) == 0 && (c == p.Y || _w.JustMove(n, p.X, c) == 0)) p.Yd = -p.Yd;
+                if (_w.JustMove(n, p.X, p.Y + p.Yd) == 0)
+                {
+                    _w.PlaySound(1, Snd.RockBounce);
+                    if (c == p.Y || _w.JustMove(n, p.X, c) == 0) p.Yd = -p.Yd;
+                }
                 if (_w.JustMove(n, p.X, p.Y) == 0) _w.KillObj(n);
                 return 1;
             case Msg.Draw: _w.DrawSprite(sh, p.X, p.Y); break;
@@ -50,6 +55,7 @@ public sealed partial class Behaviors
                 if (_w.JustMove(n, p.X + p.Xd, p.Y) == 0)
                 {
                     _w.AddObj(ObjectKind.HitWall, p.X + (p.Xd > 0 ? 12 : -12), p.Y - 5, 0, 0); // hitwall
+                    _w.PlaySound(2, Snd.HitWall);
                     _w.KillObj(n);
                     return 1;
                 }
@@ -86,16 +92,24 @@ public sealed partial class Behaviors
                 {
                     _w.AddObj(ObjectKind.FireExpl, p.X + (p.Xd > 0 ? 12 : -20), p.Y - 5, 0, 0); // fireexpl
                     // the C re-reads board() with pixel coordinates here; the intent is "not a breakwall"
-                    if (!_w.IsBreakWallAt(p.X + p.Xd, p.Y + p.Yd)) _w.KillObj(n);
+                    if (!_w.IsBreakWallAt(p.X + p.Xd, p.Y + p.Yd)) { _w.PlaySound(2, Snd.HitWall); _w.KillObj(n); }
                 }
                 return (p.Counter & 1) == 0 ? 1 : 0;
             case Msg.Draw: _w.DrawSprite(sh + p.Counter / 2 + (p.Xd > 0 ? 2 : 0), p.X, p.Y); break;
             case Msg.Touch:
-                if ((_w.KindFlags(z) & KFireball) != 0) { _w.Explode2(z); _w.PlayerKill(z); }
+                if ((_w.KindFlags(z) & KFireball) != 0) { _w.Explode2(z); _w.PlayerKill(z); _w.PlaySound(4, Snd.EnemyKill1); }
                 else if ((_w.KindFlags(z) & KKillable) != 0)
                 {
                     _w.Explode1(_w.Obj(z).X, _w.Obj(z).Y, 5, 0);
-                    if (_w.Obj(z).Kind == ObjectKind.Skull) _w.Explode1(_w.Obj(z).X, _w.Obj(z).Y, 5, 1);
+                    switch (_w.Obj(z).Kind)
+                    {
+                        case ObjectKind.Bat: case ObjectKind.Hopper: case ObjectKind.Bee: _w.PlaySound(4, Snd.HopperDie); break;
+                        case ObjectKind.Skull:
+                            _w.PlaySound(4, Snd.EnemyKill3);
+                            _w.Explode1(_w.Obj(z).X, _w.Obj(z).Y, 5, 1);
+                            break;
+                        default: _w.PlaySound(4, Snd.EnemyKill1); break;
+                    }
                     _w.PlayerKill(z);
                     return 1;
                 }

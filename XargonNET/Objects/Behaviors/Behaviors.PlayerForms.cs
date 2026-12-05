@@ -1,4 +1,5 @@
 using XargonNET.Assets;
+using XargonNET.Audio;
 
 namespace XargonNET.Objects;
 
@@ -40,7 +41,9 @@ public sealed partial class Behaviors
                     {
                         _w.AddObj(ObjectKind.Torpedo, p.X + 22, p.Y + 25, 6, 0);
                         _w.AddObj(ObjectKind.Torpedo, p.X - 3, p.Y + 25, -6, 0);
+                        _w.PlaySound(2, Snd.Torpedo);
                     }
+                    else _w.PlaySound(1, Snd.Error);
                 }
                 if (p.Yd > 8) p.Yd = 8; else if (p.Yd < -8) p.Yd = -8;
 
@@ -86,7 +89,7 @@ public sealed partial class Behaviors
                 if (p.Xd != 0) p.SubState = p.Xd;
                 p.Xd = ((p.X & 7) != 0 || p.Xd == 0) ? dx1 * 4 : dx1 * 8;
                 if ((p.Counter & 1) != 0) p.Yd++;
-                if (c is not null && c.Fire2 != 0) { c.Fire2Off = 1; p.Yd = -6; }
+                if (c is not null && c.Fire2 != 0) { _w.PlaySound(1, Snd.HopperLand); c.Fire2Off = 1; p.Yd = -6; }
                 if (c is not null && c.Fire1 != 0)
                 {
                     c.Fire1Off = 1;
@@ -94,6 +97,7 @@ public sealed partial class Behaviors
                     {
                         p.Xd = p.SubState;
                         _w.AddObj(ObjectKind.Laser, p.X + Math.Sign(p.SubState) * 8, p.Y + 14, Math.Sign(p.SubState) * 8, dy1 * 2);
+                        _w.PlaySound(2, Snd.Shoot);
                     }
                 }
                 if (p.Yd > 8) p.Yd = 8; else if (p.Yd < -8) p.Yd = -8;

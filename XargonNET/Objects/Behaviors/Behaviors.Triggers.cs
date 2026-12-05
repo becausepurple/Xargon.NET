@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Text;
 using XargonNET.Assets;
 
@@ -43,6 +44,7 @@ public sealed partial class Behaviors
                 {
                     p.State = 1 - p.State;
                     _w.SendTrig(p.Counter, p.State == 1 ? Msg.TrigOff : Msg.TrigOn, n);
+                    _w.PlaySound(2, p.State == 1 ? Snd.SwitchOff : Snd.SwitchOn);
                 }
                 p.ZapHold = 10;
                 return 1;
@@ -67,12 +69,14 @@ public sealed partial class Behaviors
                 if (_w.InputDy < 0 && p.State == 1)
                 {
                     p.State = 0;
+                    _w.PlaySound(2, Snd.SwitchOn);
                     _w.SendTrig(p.Counter, p.Xd == 1 ? Msg.Trigger : Msg.TrigOn, n);
                     return 1;
                 }
                 if (_w.InputDy > 0 && p.State == 0)
                 {
                     p.State = 1;
+                    _w.PlaySound(2, Snd.SwitchOff);
                     _w.SendTrig(p.Counter, p.Xd == 1 ? Msg.Trigger : Msg.TrigOff, n);
                     return 1;
                 }
@@ -103,6 +107,7 @@ public sealed partial class Behaviors
                 {
                     if (_w.TakeInv(Inv.MapKey))
                     {
+                        _w.PlaySound(3, Snd.Gate);
                         _w.Txt("THE GATE OPENS", 2, 0);
                         _w.SetBoard(xc, yc, _w.BoardCell(xc + p.Xd, yc + p.Yd));
                         _w.KillObj(n);
@@ -120,6 +125,7 @@ public sealed partial class Behaviors
                 {
                     p.StateCount = 1;
                     _w.Txt(GameStrings.OpenMsg[_w.XrRandom(4)], 2, 0);
+                    _w.PlaySound(4, Snd.OpenDoor);
                     for (int c = 0; c <= 1; c++) _w.SetBoard(xc, yc + c, _w.BoardCell(xc - 1, yc + c));
                     _w.SetBoard(xc, yc - 1, _w.BoardCell(xc - 1, yc - 1));
                     ConsumePad(z); // consume the pad
@@ -204,6 +210,7 @@ public sealed partial class Behaviors
                 }
                 if (_w.Pl.Level != p.Counter)
                 {
+                    _w.PlaySound(5, Snd.Level);
                     if (p.Counter != 0) _w.Pl.Level = p.Counter;
                     if (p0.Kind == ObjectKind.Tiny) _w.MoveObj(0, p.Xd, p.Yd);
                     else
@@ -254,6 +261,7 @@ public sealed partial class Behaviors
                     else if (p.Xd == 2 && p.State == 0) _w.Txt("Press the UP arrow key to go to the other side", 3, 0);
                     if (_w.InputDy < 0 || p.Xd == 1)
                     {
+                        _w.PlaySound(2, Snd.SwitchOn);
                         if (p.Xd == 1) { _w.KillObj(n); p0.StateCount = 16; }
                         else { p0.StateCount = 0; p.ZapHold = 20; }
                         p0.State = 6; // st_transport
@@ -300,7 +308,11 @@ public sealed partial class Behaviors
                 {
                     if (_w.XrRandom(70) == 0 && p.Info1 == 0) { p.StateCount = 15; p.Info1 = 1; }
                     if (p.Info1 == 0) return 0;
-                    if (p.StateCount == 5) _w.AddObj(ObjectKind.Fire, p.X + 7, p.Y + 27, 0, 1);
+                    if (p.StateCount == 5)
+                    {
+                        _w.AddObj(ObjectKind.Fire, p.X + 7, p.Y + 27, 0, 1);
+                        _w.PlaySound(2, Snd.FireBrth);
+                    }
                     if (p.StateCount == 0) p.Info1 = 0;
                     p.StateCount--;
                     return 0;
@@ -310,6 +322,7 @@ public sealed partial class Behaviors
                     if (_w.XrRandom(50) == 0) p.Info1 = 2;
                     if (p.Info1 == 0) return 0;
                     _w.AddObj(ObjectKind.Fire, p.X, p.Y - 26, 0, 0);
+                    _w.PlaySound(2, Snd.FireBrth);
                     p.Info1 = 0;
                     return 1;
                 }
@@ -319,6 +332,7 @@ public sealed partial class Behaviors
                     {
                         _w.AddObj(ObjectKind.Flash, p.X - 1, p.Y - 1, 0, 0);
                         _w.Obj(_w.AddObj(ObjectKind.Xargbot, p.X, p.Y, 0, 0)).State = _w.XrRandom(2);
+                        _w.PlaySound(3, Snd.XargFire);
                         return 1;
                     }
                     return 0;
@@ -329,6 +343,7 @@ public sealed partial class Behaviors
                     {
                         _w.AddObj(ObjectKind.Flash, p.X - 1, p.Y - 3, 0, 0);
                         _w.Obj(_w.AddObj(ObjectKind.Bonus, p.X, p.Y, 0, 0)).State = p.State;
+                        _w.PlaySound(3, Snd.Bonus2);
                         _w.KillObj(n);
                         return 1;
                     }
@@ -340,6 +355,7 @@ public sealed partial class Behaviors
                     {
                         _w.AddObj(ObjectKind.Flash, p.X + 6, p.Y - 6, 0, 0);
                         _w.AddObj(ObjectKind.Creeper, p.X, p.Y + 2, -1, 0);
+                        _w.PlaySound(3, Snd.Grunt);
                         return 1;
                     }
                     return 0;

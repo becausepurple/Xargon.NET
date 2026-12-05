@@ -247,7 +247,7 @@ public sealed class PopupWindows : IPopupHost
 
     public PopupWindows(VgaScreen screen, Func<ShapeManager> shapes, Func<TextRenderer> text,
         Func<TextBank> bank, SdlPresenter? presenter, TickClock? clock, Controls? controls,
-        HashSet<SDL.Keycode>? keys, Action? onQuit, Func<bool>? appQuit = null)
+        HashSet<SDL.Keycode>? keys, Action? onQuit, Func<bool>? appQuit = null, ISoundHost? sound = null)
     {
         _screen = screen;
         _shapes = shapes;
@@ -259,12 +259,16 @@ public sealed class PopupWindows : IPopupHost
         _keys = keys;
         _onQuit = onQuit;
         _appQuit = appQuit;
+        _sound = sound ?? NullSoundHost.Instance;
     }
+
+    private readonly ISoundHost _sound; // a forwarding host in the game: the engine is rebuilt on each episode mount
 
     // ---- IPopupHost -------------------------------------------------------------------------
 
     public void TextMessage(int n, PopupStyle style)
     {
+        InterfaceSounds.PopupOpened(_sound); // dotextmsg:536 - before text_get, so it plays even when the message is absent
         var msg = _bank().Get(n);
         if (msg is null) return; // text_get() NULL: do nothing, never draw (Review Focus 1)
 
@@ -289,6 +293,7 @@ public sealed class PopupWindows : IPopupHost
     /// <summary>dialogmsg(n, flg): the portrait dialog popup (hero or eagle face), short form only.</summary>
     public void DialogMessage(int n, bool eagle)
     {
+        InterfaceSounds.PopupOpened(_sound); // dialogmsg:637 - before text_get
         var msg = _bank().Get(n);
         if (msg is null) return; // text_get() NULL: nothing drawn
 

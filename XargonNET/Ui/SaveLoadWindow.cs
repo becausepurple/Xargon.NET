@@ -12,6 +12,11 @@ namespace XargonNET.Ui;
 /// </summary>
 public sealed class SlotCursor
 {
+    private readonly ISoundHost _sound;
+
+    /// <param name="sound">Receives loadsavewin's per-move (4, Jump) (xargon.c:404); none = silent.</param>
+    public SlotCursor(ISoundHost? sound = null) => _sound = sound ?? NullSoundHost.Instance;
+
     public int Cur { get; private set; }
     private long _moveClock = long.MinValue / 2;
 
@@ -22,7 +27,7 @@ public sealed class SlotCursor
         if (delta == 0) return false;
         if (repeat && Math.Abs(nowTick - _moveClock) <= 1) return false;
         _moveClock = nowTick; // set even when the move clamps, as the C does
-        Cur = Math.Max(0, Math.Min(Cur + Math.Sign(delta), SaveGames.Slots - 1));
+        Cur = InterfaceSounds.MenuMoved(_sound, Cur, Math.Sign(delta), SaveGames.Slots); // Jump only while still in range
         return true;
     }
 }
@@ -107,7 +112,7 @@ public sealed class SaveLoadWindow
     /// <param name="names">The current episode's slot names (re-read on every Pick).</param>
     public SaveLoadWindow(VgaScreen screen, Func<ShapeManager> shapes, Func<TextRenderer> text,
         SdlPresenter? presenter, TickClock? clock, Controls? controls, HashSet<SDL.Keycode>? keys,
-        Action? onQuit, Func<bool>? appQuit, Func<string[]> names)
+        Action? onQuit, Func<bool>? appQuit, Func<string[]> names, ISoundHost? sound = null)
     {
         _screen = screen;
         _shapes = shapes;
@@ -119,7 +124,10 @@ public sealed class SaveLoadWindow
         _onQuit = onQuit;
         _appQuit = appQuit;
         _names = names;
+        _sound = sound ?? NullSoundHost.Instance;
     }
+
+    private readonly ISoundHost _sound;
 
     /// <summary>
     /// loadsavewin(title, blankText): the window over the current screen. Up/Left and Down/Right move the cursor
@@ -134,7 +142,7 @@ public sealed class SaveLoadWindow
         Window win = Render(_screen, _shapes(), text, title, names, blankText, 0, CursorGlyphAt(0));
         _presenter?.Present(_screen);
 
-        var cursor = new SlotCursor();
+        var cursor = new SlotCursor(_sound);
         long startTick = _clock?.NowTicks ?? 0;
         int frames = 0;
         int result = -2; // -2 = still choosing
@@ -158,6 +166,7 @@ public sealed class SaveLoadWindow
         }
 
         if (_quit) return -1;
+        InterfaceSounds.SlotWindowClosed(_sound); // loadsavewin:408-409: Masher on Esc and on a choice
         DrawCursor(_screen, text, win.Inside, -1, 0); // the C erases the glyph (wprint " ") before it returns
         _presenter?.Present(_screen);
         return result;

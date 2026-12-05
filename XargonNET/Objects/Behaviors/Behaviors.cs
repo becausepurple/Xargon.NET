@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -121,9 +122,18 @@ public sealed partial class Behaviors
         var v = _w.Obj(z);
         switch (v.Kind)
         {
-            case ObjectKind.Bat: case ObjectKind.Hopper: case ObjectKind.Bee: _w.Explode1(p.X, p.Y, 4, 1); break;
-            case ObjectKind.Skull: _w.Explode1(v.X, v.Y, 5, 1); break;
-            default: _w.Explode1(v.X, v.Y, 5, 0); break;
+            case ObjectKind.Bat: case ObjectKind.Hopper: case ObjectKind.Bee:
+                _w.PlaySound(4, Snd.HopperDie);
+                _w.Explode1(p.X, p.Y, 4, 1);
+                break;
+            case ObjectKind.Skull:
+                _w.PlaySound(4, Snd.EnemyKill3);
+                _w.Explode1(v.X, v.Y, 5, 1);
+                break;
+            default:
+                _w.PlaySound(4, Snd.EnemyKill1);
+                _w.Explode1(v.X, v.Y, 5, 0);
+                break;
         }
     }
 
@@ -168,11 +178,15 @@ public sealed partial class Behaviors
     }
 
     /// <summary>One Update tick of a dying enemy's death animation: award the kind's score on the first
-    /// tick (StateCount == 0), advance StateCount, and remove the object once it reaches
+    /// tick (StateCount == 0, with the kill sound), advance StateCount, and remove the object once it reaches
     /// <paramref name="frames"/>. Always returns 1 (the object was updated).</summary>
     private int DyingTick(Obj p, int n, int kind, int frames)
     {
-        if (p.StateCount == 0) _w.AddScore(KindDefs.Get(kind).Score, p.X, p.Y);
+        if (p.StateCount == 0)
+        {
+            _w.PlaySound(4, Snd.EnemyKill3); // grunt, alien and creeper all die with snd_enemykill3
+            _w.AddScore(KindDefs.Get(kind).Score, p.X, p.Y);
+        }
         if (++p.StateCount >= frames) _w.KillObj(n);
         return 1;
     }

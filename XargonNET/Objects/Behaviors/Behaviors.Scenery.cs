@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 using XargonNET.Ui;
 
@@ -78,6 +79,7 @@ public sealed partial class Behaviors
                 {
                     if (_w.TryMovey(n, p.X, p.Y + p.Yd) == 0)
                     {
+                        _w.PlaySound(3, Snd.StalagCrash);
                         _w.Explode1(p.X, p.Y + 10, 5, 1);
                         _w.KillObj(n);
                         return 1;
@@ -106,6 +108,7 @@ public sealed partial class Behaviors
                 if (p.Yd == 0)
                 {
                     p.Yd = 2;
+                    _w.PlaySound(2, Snd.RockBounce);
                     _w.KillObj(z);
                     return 1;
                 }
@@ -127,6 +130,7 @@ public sealed partial class Behaviors
             case Msg.Update:
                 if (p.State >= 3)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill3);
                     _w.Explode1(p.X, p.Y, 7, 1);
                     _w.PlayerKill(n);
                 }
@@ -141,6 +145,7 @@ public sealed partial class Behaviors
                 }
                 else // grounded: roll toward the player
                 {
+                    if (p.Yd != 0) _w.PlaySound(2, Snd.BouldLand);
                     p.Yd = 0;
                     if (p.Xd == 0) { _w.SeekPlayer(n, out int dx, out _); p.Xd = dx * 4; }
                     p.Counter = (p.Counter + (p.Xd > 0 ? 1 : -1)) & 3;
@@ -152,6 +157,7 @@ public sealed partial class Behaviors
                 TouchHurtPlayer(n, z, 0);
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
+                    _w.PlaySound(2, Snd.HitWall);
                     _w.Explode1(p.X, p.Y, 5, 1);
                     _w.KillObj(z);
                     p.State++;
@@ -176,7 +182,7 @@ public sealed partial class Behaviors
                 {
                     case 0: p.Counter = 0; p.Yl = 4; p.Y += p.Yd * 12; mod1 = 1; break;
                     case 20: p.Counter = 1; p.Yl = 12; p.Y -= p.Yd * 8; mod1 = 1; break;
-                    case 22: p.Counter = 2; p.Yl = 20; p.Y -= p.Yd * 8; mod1 = 1; break;
+                    case 22: p.Counter = 2; p.Yl = 20; p.Y -= p.Yd * 8; _w.PlaySound(1, Snd.Spikes); mod1 = 1; break;
                     case 24: p.StateCount = 0; p.Counter = 0; p.Yl = 4; p.Y += p.Yd * 16; mod1 = 1; break;
                 }
                 p.StateCount++;
@@ -200,7 +206,7 @@ public sealed partial class Behaviors
                 {
                     case 1: p.Counter = 0; p.Yl = 4; mod1 = 1; break;
                     case 20: p.Counter = 1; p.Yl = 12; mod1 = 1; break;
-                    case 22: p.Counter = 2; p.Yl = 20; mod1 = 1; break;
+                    case 22: p.Counter = 2; p.Yl = 20; _w.PlaySound(1, Snd.Masher); mod1 = 1; break;
                     case 24: p.State = 0; p.Counter = 1; p.Yl = 12; break;
                 }
                 p.State++;
@@ -239,6 +245,7 @@ public sealed partial class Behaviors
                     {
                         if (p.State == 1) p.Yd = 0;
                         p.Yd = -p.Yd;
+                        if (p.Yd != 0) _w.PlaySound(1, Snd.BallBounce);
                     }
                 }
                 return 1;
@@ -247,7 +254,7 @@ public sealed partial class Behaviors
                 if (z == 0)
                 {
                     _w.Hitplayer(n, 0);
-                    if (p.State == 1) { _w.Explode2(n); _w.KillObj(n); }
+                    if (p.State == 1) { _w.PlaySound(4, Snd.EnemyKill1); _w.Explode2(n); _w.KillObj(n); }
                     return 1;
                 }
                 break;
@@ -284,7 +291,7 @@ public sealed partial class Behaviors
                 p.Info1 = 2;
                 return 1;
             case Msg.Trigger:
-                // TEXT/sound: snd_play (4,snd_geticon) dropped.
+                _w.PlaySound(4, Snd.GetIcon);
                 _w.AddObj(ObjectKind.HitHero, p.X + 5, p.Y + 2, 0, 0);
                 _w.AddObj(ObjectKind.Flash, p.X - 8, p.Y - 4, 0, 0);
                 _w.AddObj(ObjectKind.Flash, p.X, p.Y + 12, 0, 0);
@@ -434,7 +441,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & GameFlags.Weapon) != 0)
                 {
                     p.Info1++;
-                    // TEXT/sound: snd_play (4,snd_hitenemy4) dropped.
+                    _w.PlaySound(4, Snd.HitEnemy4);
                     int s = p.State == 13 ? 36 : 56, f = p.State == 13 ? 28 : 48;
                     _w.Explode1(p.X + _w.XrRandom(s), p.Y + _w.XrRandom(s), 2, 0);
                     _w.Explode1(p.X + _w.XrRandom(s), p.Y + _w.XrRandom(s), 3, 1);
@@ -463,19 +470,20 @@ public sealed partial class Behaviors
         if (p.StateCount == 0)
         {
             _w.Obj(0).State = StStill;
-            // sound: snd_play (5,snd_enemykill1)
+            _w.PlaySound(5, Snd.EnemyKill1);
             _w.AddScore(20000, p.X, p.Y);
             _w.Pl.Health = 5; // statmodflg|=mod_screen: the port redraws the status bar every frame
         }
         if (p.StateCount == 58 && p.Counter != 2)
         {
-            // sound: snd_play (4,snd_enemykill2)
+            _w.PlaySound(4, Snd.EnemyKill2);
             _w.Txt("REACTOR DESTROYED! Press ESC to continue", 7, 0);
         }
         if (++p.StateCount < 60) return;
         if (p.Counter == 0)
         {
-            // End of volume one. sound: snd_play (5,snd_enemykill1)
+            // End of volume one.
+            _w.PlaySound(5, Snd.EnemyKill1);
             _w.RequestEscWait(() =>
             {
                 _w.DialogMsg(22, false);
@@ -491,7 +499,8 @@ public sealed partial class Behaviors
         }
         else if (p.Counter == 1)
         {
-            // End of volume two. sound: snd_play (5,snd_enemykill1)
+            // End of volume two.
+            _w.PlaySound(5, Snd.EnemyKill1);
             _w.RequestEscWait(() => _w.GameWon = true);
         }
         else
@@ -503,7 +512,7 @@ public sealed partial class Behaviors
             screen.SetColor6(164, 35, 25, 45); screen.SetColor6(165, 42, 32, 51);
             screen.SetColor6(166, 49, 40, 57); screen.SetColor6(167, 57, 50, 63);
             _w.SendTrig(p.Counter, Msg.Trigger, n);
-            // sound: snd_play (5,snd_enemykill1)
+            _w.PlaySound(5, Snd.EnemyKill1);
             _w.KillObj(n);
             _w.Obj(0).State = StStand;
             _w.Txt("BEWARE MALVINEOUS! XARGON IS VERY CLOSE!", 3, 0);
@@ -550,6 +559,7 @@ public sealed partial class Behaviors
                     else return 1;
                 }
                 p.State = SpikeTab[p.SubState & 7];
+                if (p.SubState == 3) _w.PlaySound(1, Snd.Spikes);
                 if (p.State == 0) { p.SubState = 0; p.Info1 = 0; return 1; }
                 p.SubState++;
                 break;

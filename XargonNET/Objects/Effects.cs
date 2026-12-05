@@ -228,7 +228,7 @@ public static class Effects
                 o.ZapHold = 3;
                 screen.SetColor6(250, 60, 60, 63);
                 if (o.Xd == 0) screen.SetColor6(251, 60, 60, 63);
-                // (snd_play thunder dropped: no sound in this port)
+                // (the original's snd_play thunder is commented out in x_obj.c: no sound here)
             }
             if (o.ZapHold == 0)
             {

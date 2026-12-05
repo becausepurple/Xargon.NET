@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -31,7 +32,7 @@ public sealed partial class Behaviors
                 {
                     p.Info1 = 15;
                     _w.AddObj(ObjectKind.Skull, p.X - 10, p.Y + 50, -2, 0);
-                    p.State = 5; // sound: snd_play (2,snd_enemyfire)
+                    p.State = 5; _w.PlaySound(2, Snd.EnemyFire);
                 }
                 return 1;
             case Msg.Draw:
@@ -42,7 +43,7 @@ public sealed partial class Behaviors
                 if (z == 0) _w.Hitplayer(n, 0);
                 if ((_w.KindFlags(z) & GameFlags.Weapon) != 0)
                 {
-                    p.SubState++; // sound: snd_play (4,snd_hitenemy4)
+                    p.SubState++; _w.PlaySound(4, Snd.HitEnemy4);
                     _w.Explode1(p.X + _w.XrRandom(55), p.Y + _w.XrRandom(60), 2, 1);
                     _w.Explode1(p.X + _w.XrRandom(55), p.Y + _w.XrRandom(60), 3, 1);
                     _w.AddObj(ObjectKind.FireExpl, p.X + _w.XrRandom(44), p.Y + _w.XrRandom(52), 0, 0);
@@ -70,20 +71,20 @@ public sealed partial class Behaviors
         if (p.StateCount == 0)
         {
             _w.Obj(0).State = StStill;
-            // sound: snd_play (5,snd_enemykill1)
+            _w.PlaySound(5, Snd.EnemyKill1);
             _w.AddScore(KindDefs.Get(ObjectKind.Xargon).Score, p.X, p.Y);
             _w.Pl.Health = 5; // statmodflg|=mod_screen: the port redraws the status bar every frame
         }
         if (p.StateCount == 58)
         {
-            // sound: snd_play (4,snd_enemykill2)
+            _w.PlaySound(4, Snd.EnemyKill2);
             _w.Txt("XARGON IS DEAD! Press ESC to continue", 7, 0);
         }
         if (++p.StateCount >= 60)
         {
             screen.Undim();
             screen.SetColor6(250, 20, 20, 23);
-            // sound: snd_play (5,snd_enemykill1)
+            _w.PlaySound(5, Snd.EnemyKill1);
             _w.RequestEscWait(() => _w.GameWon = true);
         }
     }
