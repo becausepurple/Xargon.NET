@@ -77,6 +77,65 @@ public sealed partial class Behaviors
         return 0;
     }
 
+    private int Torpedo(int n, int msg, int z)
+    {
+        var p = _w.Obj(n);
+        int sh = Table(ObjectKind.Torpedo) + 40;
+        switch (msg)
+        {
+            case Msg.Update:
+                if (!_w.OnScreen(n)) { _w.KillObj(n); return 1; }
+                if (_w.JustMove(n, p.X + p.Xd, p.Y) == 0)
+                {
+                    _w.AddObj(ObjectKind.HitWall, p.X + (p.Xd > 0 ? 8 : -12), p.Y - 4, 0, 0); // hitwall
+                    _w.PlaySound(2, Snd.HitWall);
+                    _w.KillObj(n);
+                    return 1;
+                }
+                p.Xd += p.Xd > 0 ? 1 : -1; // accelerate
+                _w.JustMove(n, p.X, p.Y + _w.InputDy * 2); // steer up/down with the arrow keys
+                return 1;
+            case Msg.Draw: _w.DrawSprite(sh, p.X, p.Y); break;
+            case Msg.Touch:
+                if ((_w.KindFlags(z) & KKillable) != 0)
+                {
+                    _w.KillObj(n);
+                    _w.AddObj(ObjectKind.Flash, p.X + 2, p.Y, 0, 1);
+                    _w.AddObj(ObjectKind.Flash, p.X + 8, p.Y + 2, 0, 1);
+                    _w.AddObj(ObjectKind.Bubble, p.X, p.Y + 1, 0, 0);
+                    _w.AddObj(ObjectKind.Bubble, p.X + 4, p.Y + 2, 0, 0);
+                    _w.AddObj(ObjectKind.Bubble, p.X + 6, p.Y + 4, 0, 0);
+                    _w.PlaySound(4, Snd.FishDie);
+                    _w.PlayerKill(z);
+                    return 1;
+                }
+                break;
+        }
+        return 0;
+    }
+
+    /// <summary>msg_arrow: fired by the arrow tiles; accelerates, wobbles up and down, dies on a wall or
+    /// off-screen. Only the hero touches it (the kind has no msgtouch flag; the hero's side reaches it).</summary>
+    private int Arrow(int n, int msg, int z)
+    {
+        var p = _w.Obj(n);
+        int sh = Table(ObjectKind.Arrow) + 17;
+        switch (msg)
+        {
+            case Msg.Update:
+                if (!_w.OnScreen(n)) { _w.KillObj(n); return 1; }
+                p.Counter = (p.Counter + 1) & 7;
+                p.Xd += p.Xd > 0 ? 1 : -1;
+                if (_w.JustMove(n, p.X + p.Xd, p.Y + Ydtab4[p.Counter / 2]) == 0) _w.KillObj(n);
+                return 1;
+            case Msg.Draw: _w.DrawSprite(sh + p.Yd, p.X, p.Y); break;
+            case Msg.Touch:
+                if (TouchHurtPlayer(n, z, 0)) { _w.KillObj(n); return 1; }
+                break;
+        }
+        return 0;
+    }
+
     private int Fireball(int n, int msg, int z)
     {
         var p = _w.Obj(n);
