@@ -1,4 +1,5 @@
 using SDL3;
+using XargonNET.Audio;
 using XargonNET.Assets;
 using XargonNET.Objects;
 using XargonNET.Ui;
@@ -45,6 +46,9 @@ public sealed class GameApp : IDisposable
     private TextInputBox _nameInput = null!;       // winput modal (high-score and save-slot names)
     private SaveLoadFlow _saveLoad = null!;        // savegame()/loadgame() decisions over the slot window
     private HintFlags _hints = new();           // first-time hints, reset per episode mount
+    private SoundEngine _sound = new(SampleBank.Empty); // per-episode digitised SFX, rebuilt on every episode mount
+    private AudioOutput? _audio;                // the one SDL playback stream (null = silent); its engine is swapped on a mount
+    private bool _audioTried;                   // open the device once; a failure keeps the game silent
     private readonly HotkeyState _hot = new();  // granny/noise/debug + the F7/Z streak (process-lifetime globals in the C)
 
     public bool Init()
@@ -100,7 +104,21 @@ public sealed class GameApp : IDisposable
         _shapes = new ShapeManager(_assets.Graphics);
         _text = new TextRenderer(_shapes);
         _hints = new HintFlags(); // first_* reset only on an episode mount (open question 5 ruling)
+        MountSound(episode);
     }
+
+    /// <summary>Build the episode's sample bank and engine and point the (single, long-lived) audio output at it.
+    /// The output's engine reference is volatile and Render takes the engine's own lock, so the swap needs no reopen.</summary>
+    private void MountSound(int episode)
+    {
+        _sound = new SoundEngine(SampleBank.Load(Path.Combine(_assetsDir, $"AUDIO.XR{episode}")));
+        ApplyNoise();
+        if (_audio is not null) _audio.Engine = _sound;
+        else if (!_audioTried) { _audioTried = true; _audio = AudioOutput.TryOpen(_sound); }
+    }
+
+    /// <summary>NOISE (soundf) gates new sound requests only; mirror the hotkey state into the engine.</summary>
+    private void ApplyNoise() => _sound.Noise = _hot.Noise;
 
     public void Run()
     {
@@ -232,7 +250,7 @@ public sealed class GameApp : IDisposable
         _board = _assets.LoadBoard("INTRO");
         Effects.ApplyForBoard(_screen, _board);
         _objects = new ObjectManager(_board, _shapes, _assets.Info, _screen, episode: _episode)
-        { Text = _text, Popups = _popups, Hints = _hints };
+        { Text = _text, Popups = _popups, Sound = _sound, Hints = _hints };
         _ = new Behaviors(_objects);
         _player = null; // menu backdrop has no controllable player
         _mapHero = null;
@@ -263,7 +281,7 @@ public sealed class GameApp : IDisposable
         _pl.Level = LevelSession.MapLevel;
         _session = new LevelSession(name => _assets.LoadBoard(name.ToUpperInvariant()),
             _shapes, _assets.Info, _screen, _gameVp, _pl, _text, _episode)
-        { Popups = _popups, Hints = _hints };
+        { Popups = _popups, Sound = _sound, Hints = _hints };
         AdoptWorld(loaded is null ? _session.Load("MAP") : _session.LoadSaved(loaded, loaded.Player));
         if (loaded is not null) DrawLevel(); // drawboard() before fadein: the screen still holds the menu frame
         FadeIn();
@@ -362,7 +380,7 @@ public sealed class GameApp : IDisposable
                 case GameMenuAction.Inventory: HandleInventory(); break;
                 case GameMenuAction.Buy: HandleBuy(); break;
                 case GameMenuAction.Granny: _hot.Granny = !_hot.Granny; break;
-                case GameMenuAction.Noise: _hot.Noise = !_hot.Noise; break;
+                case GameMenuAction.Noise: _hot.Noise = !_hot.Noise; ApplyNoise(); break;
             }
         }
         // Closing hygiene shared with PopupWindows.Dismiss: no held key may leak into play (the Q that opened
@@ -388,7 +406,7 @@ public sealed class GameApp : IDisposable
                 if (!_quit) Hotkeys.ApplyCheat(_objects);
                 break;
             case HotkeyAction.ToggleGranny: _clock.TicksPerFrame = _hot.TicksPerFrame; break; // state flipped by Decide
-            case HotkeyAction.ToggleNoise: break; // soundf only gates digitised SFX; no audio yet, state is stored
+            case HotkeyAction.ToggleNoise: ApplyNoise(); break; // soundf gates new digitised SFX (the hotkey already flipped _hot.Noise)
             case HotkeyAction.ToggleDebug: break; // debug only swaps the score field for coreleft() in the C: flag stored only
             case HotkeyAction.Save: AtBase(HandleSave); break;
             case HotkeyAction.Load: AtBase(HandleLoad); break;
@@ -593,7 +611,7 @@ public sealed class GameApp : IDisposable
         var board = _assets.LoadBoard(boardName);
         Effects.ApplyForBoard(_screen, board);
         var objects = new ObjectManager(board, _shapes, _assets.Info, _screen, episode: _episode)
-        { Text = _text, Popups = _popups, Hints = _hints };
+        { Text = _text, Popups = _popups, Sound = _sound, Hints = _hints };
         _ = new Behaviors(objects);
         RunPageView(board, objects, startPage);
     }
@@ -734,6 +752,8 @@ public sealed class GameApp : IDisposable
 
     public void Dispose()
     {
+        _audio?.Dispose(); // destroys the stream before the engine is dropped
+        _audio = null;
         _presenter?.Dispose();
         if (_renderer != IntPtr.Zero) SDL.DestroyRenderer(_renderer);
         if (_window != IntPtr.Zero) SDL.DestroyWindow(_window);

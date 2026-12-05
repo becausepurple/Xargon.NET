@@ -87,6 +87,13 @@ public sealed class ObjectManager
     /// tests never open a window; <c>GameApp</c> installs the real modal implementation.</summary>
     public IPopupHost Popups { get; set; } = NullPopupHost.Instance;
 
+    /// <summary>The sound-effect host (snd_play). Default is a no-op so headless code and tests stay silent;
+    /// <c>GameApp</c> installs the real <c>SoundEngine</c>.</summary>
+    public ISoundHost Sound { get; set; } = NullSoundHost.Instance;
+
+    /// <summary>snd_play(priority, sound). Named PlaySound because <c>Snd</c> is the sound-id class.</summary>
+    public void PlaySound(int priority, int sound) => Sound.Play(priority, sound);
+
     /// <summary>First-time tutorial hint flags (first_*). Defaults to a fresh all-true set; the live
     /// game hands in the per-episode instance so the hints persist across boards and deaths.</summary>
     public HintFlags Hints { get; set; } = new();

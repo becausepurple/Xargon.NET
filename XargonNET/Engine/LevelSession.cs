@@ -68,6 +68,9 @@ public sealed class LevelSession
     /// <summary>The blocking popup host handed to every world this session builds (default: no-op).</summary>
     public IPopupHost Popups { get; set; } = NullPopupHost.Instance;
 
+    /// <summary>The sound host handed to every world this session builds (default: no-op).</summary>
+    public ISoundHost Sound { get; set; } = NullSoundHost.Instance;
+
     /// <summary>The per-episode first-time hint flags shared by every world (so they persist across
     /// boards, deaths and map&lt;-&gt;level transitions). Default: a fresh all-true set.</summary>
     public HintFlags Hints { get; set; } = new();
@@ -92,7 +95,7 @@ public sealed class LevelSession
     {
         // Build the manager first: if it throws (a hostile board) nothing session-visible has changed yet.
         var om = new ObjectManager(b, _shapes, _info, _screen, _pl, _episode)
-        { Text = _text, Popups = Popups, Hints = Hints, IsolateHandlerFaults = isolate || IsolateHandlerFaults };
+        { Text = _text, Popups = Popups, Sound = Sound, Hints = Hints, IsolateHandlerFaults = isolate || IsolateHandlerFaults };
         _ = new Behaviors(om);
         // A new board starts from the full source palette: a dim/undim at the end of the previous board (reactor/boss
         // sequences) scales all 256 live entries and must not carry over. Then the board's own sky is applied.
