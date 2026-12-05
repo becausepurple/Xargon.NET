@@ -26,6 +26,7 @@ public sealed partial class Behaviors
                     if (p.Xd == 1 && p.Counter++ >= 4) p.Counter = 0;
                     pl.Xd = _w.InputDx;
                     pl.SubState = 0;
+                    _w.PlaySound(1, Snd.Spring);
                     p.ZapHold = 5;
                     p.StateCount = 10;
                     return 1;
@@ -84,6 +85,7 @@ public sealed partial class Behaviors
                         p0.State = stJumping;
                         p0.Yd = -(16 + 4 * _w.InvCount(Inv.Jump));
                         p0.SubState = 0; p0.Xd = dx1; p0.Xl = playerXl;
+                        _w.PlaySound(2, Snd.Jump);
                         p.SubState = stStand; p.ZapHold = 5; return 1;
                     }
                     if (dx1 != 0) { p0.Xd = dx1; p0.StateCount = 0; }
@@ -105,6 +107,7 @@ public sealed partial class Behaviors
                 p0.State = stPlatform;
                 p0.Counter = 6;
                 p0.Xl = playerXl + 3;
+                _w.PlaySound(2, Snd.Land);
                 return 1;
             case Msg.Trigger:
                 if (p.State == -1) return 0;
@@ -150,6 +153,7 @@ public sealed partial class Behaviors
                 if (_w.Hints.Elev) { _w.Hints.Elev = false; _w.Txt("Press UP/DOWN to activate TurboLift", 7, 0); }
                 if (_w.InputDy < 0) // ride up
                 {
+                    if (p.SubState != _w.InputDy) _w.PlaySound(2, Snd.SwitchOff);
                     if (_w.JustMove(0, _w.Obj(0).X, (yc - 2) * 16 - 8) != 0)
                     {
                         _w.MoveObj(n, p.X, p.Y - 16);
@@ -159,6 +163,7 @@ public sealed partial class Behaviors
                 }
                 else if (_w.InputDy > 0) // ride down (next frame)
                 {
+                    if (p.SubState != _w.InputDy) _w.PlaySound(2, Snd.SwitchOn);
                     if (_w.BoardCell(xc, yc + 1) == Tiles.Elevl) p.Info1 = 1;
                 }
                 p.SubState = _w.InputDy;

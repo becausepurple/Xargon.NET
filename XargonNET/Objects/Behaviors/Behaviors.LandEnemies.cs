@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -385,11 +386,12 @@ public sealed partial class Behaviors
                 if (++p.StateCount >= 50 || !_w.OnScreen(n)) _w.KillObj(n);
                 if (++p.Yd > 12) p.Yd = 12;
                 p.State = _w.XrRandom(6) + (p.Xd > 0 ? 9 : 1);
-                if (_w.TryMovey(n, p.X + p.Xd, p.Y + p.Yd) == 0) p.Yd = -p.Yd;
+                if (_w.TryMovey(n, p.X + p.Xd, p.Y + p.Yd) == 0) { p.Yd = -p.Yd; _w.PlaySound(1, Snd.HopperLand); }
                 return 1;
             case Msg.Draw: _w.DrawSprite(sh + p.State, p.X, p.Y); break;
             case Msg.Touch:
                 if (z != 0) return 0;
+                _w.PlaySound(3, Snd.Emeralds);
                 _w.AddObj(ObjectKind.Flash, p.X - 3, p.Y - 1, 0, 1);
                 _w.PlayerKill(n);
                 return 1;
@@ -577,6 +579,7 @@ public sealed partial class Behaviors
                         case 1: newx = p.X + 11; newy = p.Y + 11; break;
                         default: newx = p.X + 15; newy = p.Y + 8; break;
                     }
+                    _w.PlaySound(2, Snd.EnemyFire);
                     _w.Obj(_w.AddObj(ObjectKind.Bullet, newx, newy, p.Xd, 2)).State = 1;
                     mod1 = 1;
                 }
@@ -587,6 +590,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     _w.Explode1(p.X + _w.XrRandom(16), p.Y + 8, 4, 1);
+                    _w.PlaySound(2, Snd.HitWall);
                     ConsumeWeapon(z, true);
                     return 1;
                 }

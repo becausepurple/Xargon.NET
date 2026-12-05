@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -38,12 +39,14 @@ public sealed partial class Behaviors
                 if (z == 0)
                 {
                     _w.POuch(2, 2 /*die_fish*/);
+                    _w.PlaySound(4, Snd.EnemyKill1);
                     _w.Explode2(n);
                     _w.KillObj(n);
                     return 1;
                 }
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill1);
                     _w.Explode2(n);
                     _w.AddObj(ObjectKind.Bullet, p.X - 4, p.Y + 8, -4, -2);
                     _w.AddObj(ObjectKind.Bullet, p.X - 4, p.Y + 8, -4, 0);

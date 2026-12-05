@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -121,9 +122,18 @@ public sealed partial class Behaviors
         var v = _w.Obj(z);
         switch (v.Kind)
         {
-            case ObjectKind.Bat: case ObjectKind.Hopper: case ObjectKind.Bee: _w.Explode1(p.X, p.Y, 4, 1); break;
-            case ObjectKind.Skull: _w.Explode1(v.X, v.Y, 5, 1); break;
-            default: _w.Explode1(v.X, v.Y, 5, 0); break;
+            case ObjectKind.Bat: case ObjectKind.Hopper: case ObjectKind.Bee:
+                _w.PlaySound(4, Snd.HopperDie);
+                _w.Explode1(p.X, p.Y, 4, 1);
+                break;
+            case ObjectKind.Skull:
+                _w.PlaySound(4, Snd.EnemyKill3);
+                _w.Explode1(v.X, v.Y, 5, 1);
+                break;
+            default:
+                _w.PlaySound(4, Snd.EnemyKill1);
+                _w.Explode1(v.X, v.Y, 5, 0);
+                break;
         }
     }
 

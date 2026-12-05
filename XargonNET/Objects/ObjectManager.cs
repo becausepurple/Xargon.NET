@@ -620,6 +620,8 @@ public sealed class ObjectManager
             }
     }
 
+    private int _lastWater; // gamecount of the last waterfall splash (lastwater)
+
     /// <summary>msg_block(touch): hazard tiles hurting/killing the player (heroswim not yet ported).</summary>
     private void BlockTouch(int x, int y)
     {
@@ -628,6 +630,12 @@ public sealed class ObjectManager
         else if (bk == Tiles.Thornt || bk == Tiles.Thornb || bk == Tiles.Thrnt || bk == Tiles.Thrnb) Hitplayer(0, 0);
         else if (bk >= Tiles.WaterEnd1 && bk <= Tiles.WaterMst8) POuch(5, 0); // deep water drowns
         else if (bk >= Tiles.WaterT1 && bk <= Tiles.WaterT8) POuch(5, 0);
+        else if ((bk >= Tiles.WaterFl1 && bk <= Tiles.WaterFl4) || bk == Tiles.WaterFlt)
+        {
+            // Waterfall: the splash plays at most once per 10 frames of contact (lastwater).
+            if (Gamecount - _lastWater > 10) PlaySound(2, Snd.TouchWater);
+            _lastWater = Gamecount;
+        }
         else if (bk >= Tiles.Acid1 && bk <= Tiles.Acidb) { POuch(5, 0); AddObj(ObjectKind.HitHero, _objects[0].X, _objects[0].Y, 0, 0); }
         else if (bk >= Tiles.Spike1 && bk <= Tiles.Spike6) POuch(5, 0);
         else if (bk >= Tiles.Qzap1 && bk <= Tiles.Qzap3) Hitplayer(0, 0);
