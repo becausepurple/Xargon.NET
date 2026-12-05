@@ -21,12 +21,6 @@ public sealed class AssetFolderTests : IDisposable
         return p;
     }
 
-    private bool FileSystemFoldsCase()
-    {
-        string probe = Touch("casefold-probe.tmp");
-        return File.Exists(Path.Combine(_dir, "CASEFOLD-PROBE.TMP")) && File.Exists(probe);
-    }
-
     [Fact]
     public void FindsExactCase()
     {
@@ -42,13 +36,31 @@ public sealed class AssetFolderTests : IDisposable
     }
 
     [Fact]
-    public void PrefersExactCaseWhenBothExist()
+    public void ChooseNameExactCaseWinsInAnyOrder()
     {
-        if (FileSystemFoldsCase()) return; // both names cannot coexist on a case-folding file system
-        Touch("graphics.xr1");
-        string upper = Touch("GRAPHICS.XR1");
-        Touch("Graphics.Xr1");
-        Assert.Equal(upper, AssetFolder.FindFile(_dir, "GRAPHICS.XR1"));
+        Assert.Equal("GRAPHICS.XR1", AssetFolder.ChooseName(new[] { "graphics.xr1", "GRAPHICS.XR1", "Graphics.Xr1" }, "GRAPHICS.XR1"));
+        Assert.Equal("GRAPHICS.XR1", AssetFolder.ChooseName(new[] { "graphics.xr1", "Graphics.Xr1", "GRAPHICS.XR1" }, "GRAPHICS.XR1"));
+    }
+
+    [Fact]
+    public void ChooseNameFallsBackToFirstCaseInsensitiveMatch()
+    {
+        Assert.Equal("graphics.xr1", AssetFolder.ChooseName(new[] { "tiles.xr1", "graphics.xr1", "GRAPHICS.XR1" }, "Graphics.XR1"));
+    }
+
+    [Fact]
+    public void ChooseNameReturnsNullWithoutAMatch()
+    {
+        Assert.Null(AssetFolder.ChooseName(new[] { "tiles.xr1" }, "GRAPHICS.XR1"));
+        Assert.Null(AssetFolder.ChooseName(Array.Empty<string>(), "GRAPHICS.XR1"));
+    }
+
+    [Fact]
+    public void FindFileReturnsNullWhenDirIsAFile()
+    {
+        string file = Touch("not-a-dir.tmp");
+        Assert.Null(AssetFolder.FindFile(file, "GRAPHICS.XR1"));
+        Assert.Empty(AssetFolder.DetectEpisodes(file));
     }
 
     [Fact]

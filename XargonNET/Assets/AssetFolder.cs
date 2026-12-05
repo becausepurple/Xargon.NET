@@ -10,24 +10,35 @@ public static class AssetFolder
 
     /// <summary>The full path of the file in <paramref name="dir"/> named <paramref name="fileName"/> ignoring case
     /// (an exact-case match wins when several differ only by case), or null when there is none or the folder cannot
-    /// be read. Never throws.</summary>
+    /// be read. Never throws. <paramref name="fileName"/> must be a bare file name (no separators); callers validate it
+    /// (<c>AssetSet.PathFor</c> does with <c>BoardNames.IsPlain</c>).</summary>
     public static string? FindFile(string dir, string fileName)
     {
         try
         {
-            string? caseless = null;
+            var byName = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var path in Directory.EnumerateFiles(dir))
-            {
-                string name = Path.GetFileName(path);
-                if (string.Equals(name, fileName, StringComparison.Ordinal)) return path;
-                if (caseless is null && string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase)) caseless = path;
-            }
-            return caseless;
+                byName.TryAdd(Path.GetFileName(path), path);
+            string? chosen = ChooseName(byName.Keys, fileName);
+            return chosen is null ? null : byName[chosen];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return null;
         }
+    }
+
+    /// <summary>Pick the name matching <paramref name="wanted"/>: an exact-case match wins wherever it is in the list,
+    /// otherwise the first match ignoring case; null when none.</summary>
+    internal static string? ChooseName(IEnumerable<string> names, string wanted)
+    {
+        string? caseless = null;
+        foreach (var name in names)
+        {
+            if (string.Equals(name, wanted, StringComparison.Ordinal)) return name;
+            if (caseless is null && string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase)) caseless = name;
+        }
+        return caseless;
     }
 
     /// <summary>The path to open for <paramref name="fileName"/> in <paramref name="dir"/>: the case-insensitive match
