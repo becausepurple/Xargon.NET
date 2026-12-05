@@ -37,7 +37,12 @@ public sealed class CmfSong
     public static bool TryParse(ReadOnlySpan<byte> data, out CmfSong song, out string error)
     {
         song = null!;
-        if (data.Length < 0x28) { error = "file too short for a CMF header"; return false; }
+        // Format description (moddingwiki CMF_Format): version bytes are minor, major. Version 1.0 has a 37-byte
+        // header with an 8-bit instrument count at 0x24 and no tempo field; 1.1 has a 40-byte header with a
+        // 16-bit count at 0x24 and the basic tempo at 0x26. Any minor other than 0 is read as 1.1.
+        bool v10 = data.Length > 4 && data[4] == 0;
+        int headerLen = v10 ? 0x25 : 0x28;
+        if (data.Length < headerLen) { error = "file too short for a CMF header"; return false; }
         if (data[0] != 'C' || data[1] != 'T' || data[2] != 'M' || data[3] != 'F') { error = "missing CTMF signature"; return false; }
         if (data[5] != 1) { error = "unsupported CMF major version"; return false; }
 
@@ -46,10 +51,10 @@ public sealed class CmfSong
         int ticksPerQuarter = U16(data, 10);
         int clock = U16(data, 12);
         if (ticksPerQuarter == 0 || clock == 0) { error = "zero tick rate"; return false; }
-        if (musicOffset < 0x28 || musicOffset >= data.Length) { error = "music block outside the file"; return false; }
+        if (musicOffset < headerLen || musicOffset >= data.Length) { error = "music block outside the file"; return false; }
 
-        int declared = U16(data, 0x24);
-        int tempo = data.Length >= 0x28 ? U16(data, 0x26) : 0;
+        int declared = v10 ? data[0x24] : U16(data, 0x24);
+        int tempo = v10 ? 120 : U16(data, 0x26);
         int fit = instOffset >= data.Length ? 0 : (data.Length - instOffset) / 16;
         var instruments = new List<byte[]>(Math.Min(declared, fit));
         for (int i = 0; i < declared && i < fit; i++)

@@ -217,31 +217,131 @@ public class CmfSongTests
     public void TruncatedFileIsNotPlayableNotAnException()
     {
         var raw = File.ReadAllBytes(FindReal("SONG_1.XR1"));
-        for (int n = 0; n <= 300; n++)
+        Assert.Equal(200, raw[8] | raw[9] << 8);
+        var full = CmfSong.Load(FindReal("SONG_1.XR1"))!;
+        int previous = 0;
+        for (int n = 0; n <= raw.Length; n++)
         {
             bool ok = CmfSong.TryParse(raw.AsSpan(0, n), out var s, out var err);
-            if (!ok) Assert.False(string.IsNullOrEmpty(err));
-            else Assert.NotNull(s);
-        }
-        foreach (int n in new[] { 1000, 4321, raw.Length - 1, raw.Length - 2 })
-        {
-            Assert.True(CmfSong.TryParse(raw.AsSpan(0, n), out var s, out _));
+            if (n <= 200)
+            {
+                Assert.False(ok, "prefix " + n);
+                Assert.False(string.IsNullOrEmpty(err));
+                continue;
+            }
+            if (!ok) { Assert.Equal(0, previous); Assert.False(string.IsNullOrEmpty(err)); continue; }
             Assert.NotEmpty(s.Events);
+            Assert.True(s.Events.Count >= previous, "monotonic at " + n);
+            Assert.Equal(full.Events.Take(s.Events.Count), s.Events);
+            previous = s.Events.Count;
         }
-        Assert.False(CmfSong.TryParse(raw.AsSpan(0, 199), out _, out _)); // music block (offset 200) cut off
+        Assert.True(previous > 0);
+        Assert.Equal(full.Events.Count, previous);
+        Assert.Equal(10, CmfSong.Load(FindReal("SONG_1.XR1"))!.Instruments.Count);
     }
 
     [Fact]
-    public void FuzzedSong1NeverThrows()
+    public void FuzzedSongsNeverThrow()
     {
-        var raw = File.ReadAllBytes(FindReal("SONG_1.XR1"));
         var rng = new Random(12345);
-        for (int i = 0; i < 200; i++)
+        var path1 = FindReal("SONG_1.XR1");
+        var raw1 = File.ReadAllBytes(path1);
+        for (int n = 0; n <= 400; n++) CmfSong.TryParse(raw1.AsSpan(0, n), out _, out _);
+        var files = AllSongs();
+        var sample = new List<byte[]> { raw1 };
+        for (int i = 0; i < 8; i++) sample.Add(File.ReadAllBytes(files[rng.Next(files.Count)]));
+        foreach (var raw in sample)
         {
-            var copy = (byte[])raw.Clone();
-            copy[rng.Next(copy.Length)] = (byte)rng.Next(256);
-            CmfSong.TryParse(copy, out _, out _);
+            int music = raw[8] | raw[9] << 8;
+            for (int i = 0; i < 200; i++)
+            {
+                var copy = (byte[])raw.Clone();
+                switch (i % 4)
+                {
+                    case 0: copy[rng.Next(copy.Length)] = (byte)rng.Next(256); break;
+                    case 1: // several bytes anywhere
+                        for (int k = rng.Next(2, 8); k > 0; k--) copy[rng.Next(copy.Length)] = (byte)rng.Next(256);
+                        break;
+                    case 2: // VLQ-targeted: continuation bytes in the music block
+                        for (int k = rng.Next(1, 6); k > 0; k--) copy[music + rng.Next(copy.Length - music)] = rng.Next(2) == 0 ? (byte)0xFF : (byte)0x80;
+                        break;
+                    default: // a run of continuation bytes
+                        int at = music + rng.Next(copy.Length - music - 8);
+                        for (int k = 0; k < 6; k++) copy[at + k] = 0xFF;
+                        break;
+                }
+                CmfSong.TryParse(copy, out _, out _);
+                CmfSong.TryParse(copy.AsSpan(0, rng.Next(copy.Length)), out _, out _);
+            }
         }
+    }
+
+    [Fact]
+    public void ThreeAndFourByteDeltasDecodeExactly()
+    {
+        // 0x81 0x80 0x00 = 16384 ; 0xFF 0xFF 0xFF 0x7F = 0x0FFFFFFF ; then 0x90 events
+        var s = Parse(Build(
+        [
+            0x81, 0x80, 0x00, 0x90, 0x3C, 0x40,
+            0xFF, 0xFF, 0xFF, 0x7F, 0x3C, 0x00,
+            0xFF, 0xFF, 0xFF, 0x7F, 0x3E, 0x40,
+            0x00, 0xFF, 0x2F, 0x00,
+        ]));
+        Assert.Equal(16384, s.Events[0].Tick);
+        Assert.Equal(16384 + 0x0FFFFFFFL, s.Events[1].Tick);
+        Assert.Equal(16384 + 2 * 0x0FFFFFFFL, s.Events[2].Tick);
+        Assert.Equal(16384 + 2 * 0x0FFFFFFFL, s.EndTick);
+        // a fifth continuation byte is invalid: stream ends, earlier events kept
+        var t = Parse(Build([0x00, 0x90, 0x3C, 0x40, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F, 0x3C, 0x00]));
+        Assert.Single(t.Events);
+    }
+
+    private static byte[] Build10(byte[] music, int count = 2)
+    {
+        var d = new byte[0x45 + music.Length];
+        "CTMF"u8.CopyTo(d);
+        d[4] = 0; d[5] = 1;
+        void W(int o, int v) { d[o] = (byte)v; d[o + 1] = (byte)(v >> 8); }
+        W(6, 0x25); W(8, 0x45); W(10, 48); W(12, 96);
+        d[0x24] = (byte)count;
+        for (int i = 0; i < 32; i++) d[0x25 + i] = (byte)(i + 100);
+        music.CopyTo(d, 0x45);
+        return d;
+    }
+
+    [Fact]
+    public void Version10HeaderHasEightBitCountAndDefaultTempo()
+    {
+        // instrument block starts at 0x25, right after the count: byte 0x25 must not leak into the count
+        var s = Parse(Build10([0x00, 0x90, 0x3C, 0x40, 0x04, 0xFF, 0x2F, 0x00]));
+        Assert.Equal(2, s.Instruments.Count);
+        Assert.Equal(120, s.Tempo);
+        Assert.Equal(48, s.TicksPerQuarter);
+        Assert.Equal(96, s.TicksPerSecond);
+        Assert.Equal(100, s.Instruments[0][0]);
+        Assert.Equal(115, s.Instruments[0][15]);
+        Assert.Equal(116, s.Instruments[1][0]);
+        Assert.Equal([new CmfEvent(0, CmfEventKind.NoteOn, 0, 0x3C, 0x40)], s.Events);
+        Assert.Equal(4, s.EndTick);
+    }
+
+    [Fact]
+    public void Version10MusicOffsetMayFollowTheShortHeader()
+    {
+        // header of 0x25 bytes, no instruments, music directly at 0x25
+        var d = new byte[0x25 + 4];
+        "CTMF"u8.CopyTo(d);
+        d[5] = 1; d[6] = 0x25; d[8] = 0x25; d[10] = 48; d[12] = 96;
+        d[0x25] = 0x00; d[0x26] = 0x90; d[0x27] = 0x3C; d[0x28] = 0x40;
+        var s = Parse(d);
+        Assert.Empty(s.Instruments);
+        Assert.Single(s.Events);
+        // the same bytes read as 1.1 are rejected (music offset inside the 40-byte header)
+        d[4] = 1;
+        Assert.False(CmfSong.TryParse(d, out _, out _));
+        // and a 1.0 file shorter than 0x25 is rejected
+        d[4] = 0;
+        Assert.False(CmfSong.TryParse(d.AsSpan(0, 0x24), out _, out _));
     }
 
     [Fact]
