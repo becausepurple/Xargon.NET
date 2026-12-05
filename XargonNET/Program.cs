@@ -116,6 +116,22 @@ if (args.Length > 0 && args[0] == "--dump-table")
     return DebugDump.DumpTable(ep, table);
 }
 
+if (args.Length > 0 && args[0] == "--sounds")
+{
+    if (!DebugSound.TryParseArgs(args, 1, out int sEp)) { Console.WriteLine("Usage: --sounds [EPISODE]"); return 1; }
+    return DebugSound.List(sEp);
+}
+
+if (args.Length > 0 && args[0] == "--sound")
+{
+    if (args.Length < 2 || !int.TryParse(args[1], out int sId) || !DebugSound.TryParseArgs(args, 2, out int sEp))
+    {
+        Console.WriteLine("Usage: --sound ID [EPISODE]");
+        return 1;
+    }
+    return DebugSound.Play(sId, sEp);
+}
+
 using var app = new GameApp();
 if (!app.Init())
 {

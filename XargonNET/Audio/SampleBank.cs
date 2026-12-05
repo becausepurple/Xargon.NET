@@ -9,9 +9,10 @@ namespace XargonNET.Audio;
 public sealed class SampleBank
 {
     public const int Slots = 50;
-    private const int LenOffset = 200, HeaderSize = 640;
+    private const int LenOffset = 200, RateOffset = 300, HeaderSize = 640;
 
     private readonly byte[]?[] _pcm = new byte[]?[Slots];
+    private readonly int[] _rate = new int[Slots];
 
     public static SampleBank Empty { get; } = new();
 
@@ -26,6 +27,7 @@ public sealed class SampleBank
             long pos = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(4 * n, 4));
             int len = BinaryPrimitives.ReadInt16LittleEndian(file.AsSpan(LenOffset + 2 * n, 2));
             if (len <= 0 || pos < 0 || pos + len > file.Length) continue;
+            bank._rate[n] = BinaryPrimitives.ReadInt16LittleEndian(file.AsSpan(RateOffset + 2 * n, 2));
             bank._pcm[n] = file.AsSpan((int)pos, len).ToArray();
             bank.Count++;
         }
@@ -44,4 +46,7 @@ public sealed class SampleBank
         pcm = data ?? [];
         return data is not null;
     }
+
+    /// <summary>The playback rate recorded in the file header for a present slot (informational; playback uses a fixed rate), else 0.</summary>
+    public int StoredRate(int id) => id < 1 || id > Snd.Max || _pcm[id] is null ? 0 : _rate[id];
 }

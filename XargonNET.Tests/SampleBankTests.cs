@@ -89,3 +89,33 @@ public class SampleBankTests
         Assert.Equal(0, SampleBank.Empty.Count);
     }
 }
+
+public class DebugSoundTests
+{
+    [Theory]
+    [InlineData(1, "Menu")]
+    [InlineData(13, "Bonus")]
+    [InlineData(49, "Bonus2")]
+    [InlineData(0, "?")]
+    [InlineData(50, "?")]
+    public void NameOfResolvesSndConstants(int id, string name) =>
+        Assert.Equal(name, XargonNET.Engine.DebugSound.NameOf(id));
+
+    [Fact]
+    public void ParseArgsDefaultsAndRejectsGarbage()
+    {
+        Assert.True(XargonNET.Engine.DebugSound.TryParseArgs(["--sounds"], 1, out int ep) && ep == 1);
+        Assert.True(XargonNET.Engine.DebugSound.TryParseArgs(["--sounds", "2"], 1, out ep) && ep == 2);
+        Assert.False(XargonNET.Engine.DebugSound.TryParseArgs(["--sounds", "x"], 1, out _));
+    }
+
+    [Fact]
+    public void StoredRateComesFromHeader()
+    {
+        var b = SampleBank.Load(Path.Combine(AssetSet.FindAssetsDir(), "AUDIO.XR1"));
+        for (int id = 1; id <= Snd.Max; id++)
+            Assert.Contains(b.StoredRate(id), new[] { 6024, 6993 });
+        Assert.Equal(0, b.StoredRate(0));
+        Assert.Equal(0, b.StoredRate(50));
+    }
+}
