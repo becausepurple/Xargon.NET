@@ -44,7 +44,7 @@ public static class InterfaceSounds
     /// GAME, LOAD GAME (only when the load succeeded: <paramref name="completed"/>), THE STORY and CREDITS. (The
     /// original's DEMO-PREVIEW and ORDERING INFO entries do not exist in the port.)
     /// </summary>
-    public static void AfterMainMenuChoice(ISoundHost host, char key, bool completed)
+    public static void AfterMainMenuChoice(ISoundHost host, char key, bool completed = true)
     {
         bool play = key switch { 'P' or 'S' or 'C' => true, 'L' => completed, _ => false };
         if (play) host.Play(5, Snd.Menu);

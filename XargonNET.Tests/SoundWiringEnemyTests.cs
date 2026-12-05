@@ -106,15 +106,16 @@ public class SoundWiringEnemyTests
         Assert.Equal([(4, sound)], rec.Calls);
     }
 
-    [Theory]
-    [MemberData(nameof(HitSounds))]
-    public void FireballHitPlaysTheSameHitSound(int kind, int sound)
+    [Fact]
+    public void FireballKillsAGruntThroughTheTouchDispatcherWithOnlyEnemyKill1()
     {
+        // killobj makes the grunt Killme inside the fireball's handler before the grunt's own touch can run
+        // (the dispatcher skips it), so only the fireball's (4, EnemyKill1) plays: never the grunt's hit sound.
         var (w, rec) = World();
-        int e = Enemy(w, kind);
-        if (kind == ObjectKind.Centipede) w.Obj(e).Xl = 60;
-        w.Dispatch(e, Msg.Touch, Weapon(w, ObjectKind.Fireball));
-        Assert.Equal([(4, sound)], rec.Calls);
+        Enemy(w, ObjectKind.Grunt);
+        w.AddObj(ObjectKind.Fireball, 100, FloorY - 38, 0, 0);
+        TestWorld.Step(w, 1);
+        Assert.Equal([(4, Snd.EnemyKill1)], rec.Calls);
     }
 
     [Theory]
@@ -134,8 +135,9 @@ public class SoundWiringEnemyTests
     public void TheWeaponsOwnTouchIsSilentOnTheseEnemies(int kind, int sound)
     {
         // The rock and laser handlers play a kill sound only for f_killable victims; these enemies play
-        // their own hit sound instead, so a hit can never sound twice. (A fireball also kills f_fireball
-        // kinds with snd_enemykill1 in msg_fireball itself, as the C does; that is Task 7's site.)
+        // their own hit sound instead, so a hit can never sound twice. (A fireball is different: msg_fireball kills
+        // its f_fireball victims first with snd_enemykill1, so these enemies' own touch never runs; see the
+        // integrated fireball test.)
         _ = sound;
         var (w, rec) = World();
         int e = Enemy(w, kind);

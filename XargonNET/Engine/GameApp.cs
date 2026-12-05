@@ -49,6 +49,7 @@ public sealed class GameApp : IDisposable
     // Always targets the CURRENT _sound: UI built once in Init (popups, windows, menus) must not capture an engine that
     // the next episode mount replaces.
     private ISoundHost _liveSound = null!;
+    private int _soundEpisode; // episode _sound was built for (0 = placeholder engine)
     private SoundEngine _sound = new(SampleBank.Empty); // per-episode digitised SFX, rebuilt on every episode mount
     private AudioOutput? _audio;                // the one SDL playback stream (null = silent); its engine is swapped on a mount
     private bool _audioTried;                   // open the device once; a failure keeps the game silent
@@ -115,11 +116,20 @@ public sealed class GameApp : IDisposable
     /// The output's engine reference is volatile and Render takes the engine's own lock, so the swap needs no reopen.</summary>
     private void MountSound(int episode)
     {
+        if (!NeedsSoundRebuild(_soundEpisode, episode))
+        {
+            ApplyNoise(); // same episode re-entered (e.g. back from the main menu): keep the engine so a playing sample is not cut off
+            return;
+        }
+        _soundEpisode = episode;
         _sound = new SoundEngine(SampleBank.Load(Path.Combine(_assetsDir, $"AUDIO.XR{episode}")));
         ApplyNoise();
         if (_audio is not null) _audio.Engine = _sound;
         else if (!_audioTried) { _audioTried = true; _audio = AudioOutput.TryOpen(_sound); }
     }
+
+    /// <summary>The engine is rebuilt only when none exists yet (0) or the episode changed.</summary>
+    internal static bool NeedsSoundRebuild(int builtFor, int episode) => builtFor != episode;
 
     /// <summary>NOISE (soundf) gates new sound requests only; mirror the hotkey state into the engine.</summary>
     private void ApplyNoise() => _sound.Noise = _hot.Noise;
@@ -167,7 +177,7 @@ public sealed class GameApp : IDisposable
             if (result == MenuResult.Exit) return; // EXIT confirmed -> back to episode selector
             if (result == MenuResult.Continue) continue; // askquit answered No: the modal is just drawn over the live frame
             LoadBackdrop();
-            InterfaceSounds.AfterMainMenuChoice(_liveSound, chosen, completed: true); // mainmenu:887/897/904/912, after loadboard("intro")
+            InterfaceSounds.AfterMainMenuChoice(_liveSound, chosen); // (L: HandleMenuChoice returns only after a completed load) // mainmenu:887/897/904/912, after loadboard("intro")
             DrawMenuFrame(menu, sel, 0);
             FadeIn();
         }

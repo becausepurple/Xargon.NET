@@ -140,6 +140,27 @@ public class SoundEngineTests
     }
 
     [Fact]
+    public void RejectedRequestDoesNotLowerOldPriority()
+    {
+        var e = Engine();
+        e.Play(5, Long);
+        e.Play(3, Short);             // rejected: Long keeps playing
+        e.Play(4, Other);             // must also be rejected: oldPriority is still 5
+        Assert.Equal(LongValue, First(e));
+    }
+
+    [Theory]
+    [InlineData(0, 1, true)]   // placeholder engine: build
+    [InlineData(1, 1, false)]  // same episode re-entered: keep the engine (and any playing sample)
+    [InlineData(1, 2, true)]
+    public void SoundEngineIsRebuiltOnlyOnEpisodeChange(int builtFor, int episode, bool rebuild) =>
+        Assert.Equal(rebuild, XargonNET.Engine.GameApp.NeedsSoundRebuild(builtFor, episode));
+
+    [Fact]
+    public void PositionRatioMatchesTheRates() =>
+        Assert.Equal((long)SoundEngine.PosNum * SoundEngine.OutputRate, (long)SoundEngine.PosDen * SoundEngine.SampleRate);
+
+    [Fact]
     public void EmptySlotStillUpdatesOldPriority()
     {
         var e = Engine();

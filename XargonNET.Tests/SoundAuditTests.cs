@@ -29,6 +29,16 @@ public class SoundAuditTests
         .. SoundWiringUiTests.UsedSoundIds,
     ];
 
+    /// <summary>Every public const int on Snd except Max (1..49), independent of the hand-maintained UsedSoundIds.</summary>
+    private static int[] AllSndIds() =>
+        typeof(Snd).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(int) && f.Name != nameof(Snd.Max))
+            .Select(f => (int)f.GetRawConstantValue()!).OrderBy(i => i).ToArray();
+
+    [Fact]
+    public void SndConstantsAreExactlyOneThroughMax() =>
+        Assert.Equal(Enumerable.Range(1, Snd.Max), AllSndIds());
+
     private static string Name(int id) =>
         typeof(Snd).GetFields(BindingFlags.Public | BindingFlags.Static)
             .FirstOrDefault(f => f.IsLiteral && f.Name != nameof(Snd.Max) && (int)f.GetRawConstantValue()! == id)?.Name ?? "?";
@@ -54,7 +64,7 @@ public class SoundAuditTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public void EveryUsedSoundHasASampleInEveryEpisode(int ep) => AssertBankHasAll(ep, Used());
+    public void EveryUsedSoundHasASampleInEveryEpisode(int ep) => AssertBankHasAll(ep, Used().Concat(AllSndIds()).Distinct());
 
     private static void AssertBankHasAll(int ep, IEnumerable<int> ids)
     {

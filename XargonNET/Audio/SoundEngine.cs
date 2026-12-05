@@ -17,7 +17,7 @@ public sealed class SoundEngine : ISoundHost
     // Output frame f sits at source position f * SampleRate / OutputRate. Reduced (6250/48000 = 25/192), that is
     // f * PosNum / PosDen, so the phase is exact integer arithmetic and a sample lasts exactly
     // len * OutputRate / SampleRate frames.
-    private const int PosNum = 25, PosDen = 192;
+    internal const int PosNum = 25, PosDen = 192;
 
     private readonly SampleBank _bank;
     private readonly object _lock = new();
@@ -29,7 +29,8 @@ public sealed class SoundEngine : ISoundHost
     public SoundEngine(SampleBank bank) => _bank = bank;
 
     /// <summary>NOISE (soundf): gates only new requests; a sample already playing finishes.</summary>
-    public bool Noise { get; set; } = true;
+    public bool Noise { get => _noise; set => _noise = value; }
+    private volatile bool _noise = true; // read outside the lock by Play's gate
 
     public bool IsPlaying
     {
