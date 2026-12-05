@@ -318,11 +318,15 @@ public class LaunchOptionsTests : IDisposable
         string other = MakeDir("other", Array.Empty<int>());
         string spelled = Path.Combine(other, "..", "rel dir with spaces") + sep;
         string relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), spelled);
-        var absolute = Resolve(new LaunchOptions(dir, null, null, false));
-        Assert.Equal(dir, absolute.AssetsDir);
-        Assert.Equal(dir, Resolve(new LaunchOptions(spelled, null, null, false)).AssetsDir);
-        Assert.Equal(dir, Resolve(new LaunchOptions(relative, null, null, false)).AssetsDir);
-        Assert.Equal(dir, Resolve(new LaunchOptions(dir + sep, null, null, false)).AssetsDir);
+        // Same folder-equality rule as production: the relative spelling resolves against the cwd, whose drive-letter
+        // case may differ from the temp path's.
+        bool ignoreCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+        void Same(string given) =>
+            Assert.True(LaunchArgs.PathsEqual(dir, Resolve(new LaunchOptions(given, null, null, false)).AssetsDir, ignoreCase), given);
+        Same(dir);
+        Same(spelled);
+        Same(relative);
+        Same(dir + sep);
     }
 
     [Fact]
