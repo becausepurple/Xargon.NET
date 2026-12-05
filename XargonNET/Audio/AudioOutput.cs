@@ -6,9 +6,8 @@ namespace XargonNET.Audio;
 /// <summary>
 /// One SDL3 playback stream (signed 16-bit, 2 channels, <see cref="SoundEngine.OutputRate"/> Hz) fed by
 /// SDL's "get" callback: whenever the stream wants data the callback pulls it from the current
-/// <see cref="SoundEngine"/> via <see cref="SoundEngine.Render"/> into one pre-allocated pinned buffer, so
-/// the callback allocates nothing. The engine can be swapped at any time (the game rebuilds it on an
-/// episode change) while the device keeps running.
+/// <see cref="IAudioSource"/> (the game's <see cref="AudioMixer"/>) into one pre-allocated pinned buffer, so
+/// the callback allocates nothing. The source can be swapped at any time while the device keeps running.
 /// </summary>
 public sealed class AudioOutput : IDisposable
 {
@@ -19,31 +18,31 @@ public sealed class AudioOutput : IDisposable
     private readonly IntPtr _bufferPtr;
     // Instance field: roots the delegate for as long as SDL can call it (the stream is destroyed before this object is released).
     private readonly SDL.AudioStreamCallback _callback;
-    private volatile SoundEngine _engine;
+    private volatile IAudioSource _source;
     private IntPtr _stream;
     private bool _audioInitialised;
 
-    private AudioOutput(SoundEngine engine)
+    private AudioOutput(IAudioSource source)
     {
-        _engine = engine;
+        _source = source;
         _bufferPtr = Marshal.UnsafeAddrOfPinnedArrayElement(_buffer, 0);
         _callback = OnNeedData;
     }
 
-    /// <summary>The engine the callback renders from. Safe to replace while playing (Render has its own lock).</summary>
-    public SoundEngine Engine
+    /// <summary>The source the callback renders from. Safe to replace while playing (the reference is volatile).</summary>
+    public IAudioSource Source
     {
-        get => _engine;
-        set => _engine = value;
+        get => _source;
+        set => _source = value;
     }
 
     /// <summary>Opens and starts the default playback device; returns null (never throws) when audio is unavailable.</summary>
-    public static AudioOutput? TryOpen(SoundEngine engine)
+    public static AudioOutput? TryOpen(IAudioSource source)
     {
         AudioOutput? o = null;
         try
         {
-            o = new AudioOutput(engine);
+            o = new AudioOutput(source);
             if (!SDL.InitSubSystem(SDL.InitFlags.Audio))
             {
                 Console.WriteLine($"Audio unavailable: {SDL.GetError()}");
@@ -77,12 +76,12 @@ public sealed class AudioOutput : IDisposable
     {
         try
         {
-            var engine = _engine;
+            var source = _source;
             int remaining = Math.Min(additionalAmount, MaxBytesPerCallback);
             while (remaining > 0)
             {
                 int frames = Math.Min(ChunkFrames, (remaining + 3) / 4);
-                engine.Render(_buffer.AsSpan(0, frames * 2));
+                source.Render(_buffer.AsSpan(0, frames * 2));
                 int bytes = frames * 4;
                 if (!SDL.PutAudioStreamData(stream, _bufferPtr, bytes)) return;
                 remaining -= bytes;

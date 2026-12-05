@@ -53,11 +53,16 @@ public sealed class GameApp : IDisposable
     private ISoundHost _liveSound = null!;
     private int _soundEpisode; // episode _sound was built for (0 = placeholder engine)
     private SoundEngine _sound = new(SampleBank.Empty); // per-episode digitised SFX, rebuilt on every episode mount
-    private AudioOutput? _audio;                // the one SDL playback stream (null = silent); its engine is swapped on a mount
+    private AudioMixer _mixer;                 // effects (+ later music) in front of the output; its Effects is swapped on a mount
+    private AudioOutput? _audio;                // the one SDL playback stream (null = silent), fed by _mixer
     private bool _audioTried;                   // open the device once; a failure keeps the game silent
     private readonly HotkeyState _hot = new();  // granny/noise/debug + the F7/Z streak (process-lifetime globals in the C)
 
-    public GameApp(LaunchPlan? plan = null) => _plan = plan;
+    public GameApp(LaunchPlan? plan = null)
+    {
+        _plan = plan;
+        _mixer = new AudioMixer(_sound);
+    }
 
     public bool Init()
     {
@@ -129,8 +134,8 @@ public sealed class GameApp : IDisposable
         _soundEpisode = episode;
         _sound = new SoundEngine(SampleBank.Load(AssetFolder.Resolve(_assetsDir, $"AUDIO.XR{episode}")));
         ApplyNoise();
-        if (_audio is not null) _audio.Engine = _sound;
-        else if (!_audioTried) { _audioTried = true; _audio = AudioOutput.TryOpen(_sound); }
+        _mixer.Effects = _sound;
+        if (_audio is null && !_audioTried) { _audioTried = true; _audio = AudioOutput.TryOpen(_mixer); }
     }
 
     /// <summary>The engine is rebuilt only when none exists yet (0) or the episode changed.</summary>

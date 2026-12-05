@@ -70,7 +70,7 @@ public static class DebugSound
             return 1;
         }
         var engine = new SoundEngine(bank);
-        using var output = AudioOutput.TryOpen(engine);
+        using var output = AudioOutput.TryOpen(new AudioMixer(engine));
         if (output is null)
         {
             Console.WriteLine("No audio device available; cannot play.");
