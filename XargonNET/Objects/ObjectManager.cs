@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Text;
 using XargonNET.Assets;
 using XargonNET.Video;
@@ -531,7 +532,8 @@ public sealed class ObjectManager
         if (healthTake <= 0) return;
         Pl.Health -= healthTake;
         Pl.Ouched = 4;
-        if (Pl.Health <= 0)
+        if (Pl.Health > 0) PlaySound(5, Snd.Ouch);
+        else
         {
             Pl.Health = 0;
             p.Kind = ObjectKind.Player; // revert a transformed hero (herobee) before dying
@@ -542,6 +544,7 @@ public sealed class ObjectManager
             p.SubState = dieMode;
             if (dieMode is DieBird or DieFish) Pl.Ouched = 0;
             if (dieMode == DieBird) p.Yd = 2;
+            PlaySound(5, Snd.HeroDie);
             Explode1(p.X, p.Y, 10, 0);
         }
     }
@@ -669,13 +672,18 @@ public sealed class ObjectManager
                     SetBoard(xc, yc, 0); Pl.Score += 10;
                     if (o.Kind == ObjectKind.Fireball) AddObj(ObjectKind.FireExpl, xc * 16 - 16, yc * 16 - 16, 0, 0);
                     else KillObj(n);
-                    if (f++ == 0) Explode1(xc * 16, yc * 16, 5, 1);
+                    if (f++ == 0)
+                    {
+                        Explode1(xc * 16, yc * 16, 5, 1);
+                        PlaySound(3, Snd.StalagCrash);
+                    }
                 }
                 else if (cell == Tiles.EyeOp)
                 {
                     AddObj(ObjectKind.Flash, xc * 16 - 1, yc * 16 - 4, 0, 0);
                     SetBoard(xc, yc, Tiles.NoEye);
                     AddScore(100, xc * 16, yc * 16); KillObj(n);
+                    PlaySound(3, Snd.StalagCrash);
                 }
             }
         }
