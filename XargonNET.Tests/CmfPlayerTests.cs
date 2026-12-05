@@ -346,18 +346,192 @@ public class CmfPlayerTests
     }
 
     [Fact]
-    public void RhythmModeIgnoresPercussionChannelsAndMelodicWhenOff()
+    public void PercussionChannelsAreMelodicWhenRhythmModeIsOff()
+    {
+        // Changed in Task 6: percussion channels used to be ignored while rhythm mode was on; they now play the
+        // drums (Drum* tests below), so only the "rhythm off => melodic" half of the old test remains.
+        for (int ch = 11; ch <= 15; ch++)
+        {
+            var (port, p) = Make();
+            p.Apply(On(ch, 40));
+            Assert.Equal(0x20, LastB0(port, 0) & 0x20);
+            Assert.DoesNotContain(port.Writes, w => w.Reg == 0xBD);
+            p.Apply(Off(ch, 40));
+            Assert.Equal(0, LastB0(port, 0) & 0x20);
+        }
+    }
+
+    [Fact]
+    public void RhythmControllerSetsBdBit5AndRestrictsMelodicVoices()
+    {
+        var (port, p) = Make();
+        for (int i = 0; i < 9; i++) p.Apply(On(i, 40 + i)); // voices 0-8 keyed
+        port.Clear();
+        p.Apply(Ctl(0, 103, 1));
+        Assert.Equal((0xBD, 0x20), port.Writes.Single(w => w.Reg == 0xBD));
+        // the notes held on voices 6-8 are keyed off, 0-5 keep sounding
+        for (int v = 6; v < 9; v++) Assert.Equal(0, LastB0(port, v) & 0x20);
+        for (int v = 0; v < 6; v++) Assert.DoesNotContain(port.Writes, w => w.Reg == 0xB0 + v);
+        port.Clear();
+        for (int i = 0; i < 7; i++) p.Apply(On(i % 5, 50 + i));
+        Assert.DoesNotContain(port.Writes, w => w.Reg is 0xB6 or 0xB7 or 0xB8 or 0xA6 or 0xA7 or 0xA8);
+        // value 0 clears rhythm mode: nine voices again, BD back to 0
+        port.Clear();
+        p.Apply(Ctl(0, 103, 0));
+        Assert.Equal((0xBD, 0x00), port.Writes.Single(w => w.Reg == 0xBD));
+    }
+
+    // channel, BD bit, shared voice, operator offsets written (modulator slot / carrier slot of that voice)
+    private static readonly (int Ch, int Bit, int Voice, int[] Ops)[] Drums =
+    [
+        (11, 0x10, 6, [0x10, 0x13]), // bass drum: both operators of voice 6
+        (12, 0x08, 7, [0x14]),       // snare: carrier slot of voice 7
+        (13, 0x04, 8, [0x12]),       // tom-tom: modulator slot of voice 8
+        (14, 0x02, 8, [0x15]),       // top cymbal: carrier slot of voice 8
+        (15, 0x01, 7, [0x11]),       // hi-hat: modulator slot of voice 7
+    ];
+
+    [Fact]
+    public void DrumNotesKeyTheRightBdBitsAndVoicesFrequencies()
+    {
+        foreach (var (ch, bit, voice, ops) in Drums)
+        {
+            var (port, p) = Make();
+            p.Apply(Ctl(0, 103, 1));
+            port.Clear();
+            p.Apply(Prog(ch, 0));
+            p.Apply(On(ch, 36, 127)); // note 36: block 1, fnum 690
+            var expected = new List<(int, int)>();
+            if (ops.Length == 2)
+            {
+                // Fm record: mod 0x21/0x4F/0xF2/0x45/0x00, carrier 0x31/0x45/0xA3/0x76/0x01 (voice 6: offsets 0x10 and 0x13)
+                expected.AddRange([(0x30, 0x21), (0x50, 0x4F), (0x70, 0xF2), (0x90, 0x45), (0xF0, 0x00),
+                                   (0x33, 0x31), (0x53, 0x45), (0x73, 0xA3), (0x93, 0x76), (0xF3, 0x01)]);
+                expected.Add((0xC6, 0x0A));
+            }
+            else
+            {
+                int o = ops[0];
+                expected.AddRange([(0x20 + o, 0x21), (0x40 + o, 0x4F), (0x60 + o, 0xF2), (0x80 + o, 0x45), (0xE0 + o, 0x00)]);
+                expected.Add((0xC0 + voice, 0x0A));
+            }
+            // frequency with the voice key-on bit CLEAR, then the drum bit
+            expected.Add((0xA0 + voice, 0xB2));
+            expected.Add((0xB0 + voice, 1 << 2 | 0x02));
+            expected.Add((0xBD, 0x20 | bit));
+            Assert.Equal(expected, port.Writes.ToArray());
+
+            port.Clear();
+            p.Apply(Off(ch, 36));
+            Assert.Equal([(0xBD, 0x20)], port.Writes.ToArray());
+            port.Clear();
+            p.Apply(Off(ch, 36)); // stray off
+            Assert.Empty(port.Writes);
+        }
+    }
+
+    [Fact]
+    public void DrumBitsCombineAndOffClearsOnlyItsOwnBit()
     {
         var (port, p) = Make();
         p.Apply(Ctl(0, 103, 1));
-        Assert.Contains((0xBD, 0x20), port.Writes);
-        port.Clear();
-        for (int ch = 11; ch <= 15; ch++) { p.Apply(On(ch, 40)); p.Apply(Off(ch, 40)); }
-        Assert.Empty(port.Writes);
+        p.Apply(On(11, 36)); p.Apply(On(12, 40)); p.Apply(On(15, 44));
+        Assert.Equal(0x20 | 0x10 | 0x08 | 0x01, port.Writes.Last(w => w.Reg == 0xBD).Val);
+        p.Apply(Off(12, 40));
+        Assert.Equal(0x20 | 0x10 | 0x01, port.Writes.Last(w => w.Reg == 0xBD).Val);
+        // the voice key-on bits stay clear for the drum voices
+        Assert.All(port.Writes.Where(w => w.Reg is 0xB6 or 0xB7 or 0xB8), w => Assert.Equal(0, w.Val & 0x20));
+    }
 
-        var (port2, p2) = Make();
-        p2.Apply(On(11, 40));
-        Assert.Equal(0x20, LastB0(port2, 0) & 0x20);
+    [Fact]
+    public void SharedVoicePitchLastNoteWins()
+    {
+        var (port, p) = Make();
+        p.Apply(Ctl(0, 103, 1));
+        p.Apply(On(12, 36));  // snare, voice 7
+        p.Apply(On(15, 60));  // hi-hat, voice 7: block 3 fnum 690
+        Assert.Equal((0xA7, 0xB2), port.Writes[^3]);
+        Assert.Equal((0xB7, 3 << 2 | 0x02), port.Writes[^2]);
+        p.Apply(On(13, 36)); p.Apply(On(14, 69)); // tom then cymbal share voice 8
+        Assert.Equal((0xA8, 580 & 0xFF), port.Writes[^3]);
+        Assert.Equal((0xB8, 4 << 2 | 580 >> 8), port.Writes[^2]);
+    }
+
+    [Fact]
+    public void DrumVelocityAttenuatesTheDrumOperator()
+    {
+        var (port, p) = Make();
+        p.Apply(Ctl(0, 103, 1));
+        port.Clear();
+        p.Apply(On(12, 40, 1)); // snare (operator 0x14), velocity 1: attenuation 63
+        Assert.Equal((0x54, 0x7F), port.Writes.Single(w => w.Reg == 0x54)); // KSL bits 0x40 kept, level 0x3F
+        p.Apply(Off(12, 40));
+        port.Clear();
+        p.Apply(On(11, 40, 1)); // bass drum, FM record: carrier attenuated, modulator level untouched
+        Assert.Equal(0x4F, port.Writes.Single(w => w.Reg == 0x50).Val);
+        Assert.Equal(0x7F, port.Writes.Single(w => w.Reg == 0x53).Val);
+        p.Apply(Off(11, 40));
+        port.Clear();
+        p.Apply(Prog(11, 1));
+        p.Apply(On(11, 40, 1)); // additive record: both operators attenuated
+        Assert.Equal(0x40 | 0x3F, port.Writes.Single(w => w.Reg == 0x50).Val);
+    }
+
+    [Fact]
+    public void DrumRetriggerClearsTheBitNowAndSetsItAfterCommit()
+    {
+        var (port, p) = Make();
+        p.Apply(Ctl(0, 103, 1));
+        p.Apply(On(12, 40));
+        port.Clear();
+        p.Apply(On(12, 40)); // retrigger
+        Assert.Equal((0xBD, 0x20), port.Writes[0]); // bit cleared first
+        Assert.DoesNotContain(port.Writes, w => w.Reg == 0xBD && (w.Val & 8) != 0);
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Equal([(0xBD, 0x28)], port.Writes.ToArray());
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Empty(port.Writes);
+        // an off before the commit cancels the pending key-on
+        p.Apply(On(12, 40));
+        p.Apply(Off(12, 40));
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Empty(port.Writes);
+    }
+
+    [Fact]
+    public void ReleaseAllKeepsBit5AndResetClearsBd()
+    {
+        var (port, p) = Make();
+        p.Apply(Ctl(0, 103, 1));
+        p.Apply(On(11, 36)); p.Apply(On(14, 50)); p.Apply(On(14, 50)); // the second cymbal note is pending
+        port.Clear();
+        p.ReleaseAll();
+        Assert.Equal([(0xBD, 0x20)], port.Writes.ToArray());
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Empty(port.Writes);
+        p.Apply(On(11, 36));
+        p.Reset();
+        Assert.Equal((0xBD, 0x00), port.Writes.Last(w => w.Reg == 0xBD));
+        port.Clear();
+        p.Apply(On(11, 36)); // rhythm forgotten: melodic again
+        Assert.DoesNotContain(port.Writes, w => w.Reg == 0xBD);
+    }
+
+    [Fact]
+    public void RhythmOnReleasesMelodicNotesOnPercussionChannelsAndRhythmOffClearsDrums()
+    {
+        var (port, p) = Make();
+        p.Apply(On(12, 50)); // melodic note on a percussion channel
+        p.Apply(Ctl(0, 103, 1));
+        Assert.Equal(0, LastB0(port, 0) & 0x20); // released
+        p.Apply(On(11, 36));
+        port.Clear();
+        p.Apply(Ctl(0, 103, 0));
+        Assert.Equal([(0xBD, 0x00)], port.Writes.ToArray());
     }
 
     [Fact]

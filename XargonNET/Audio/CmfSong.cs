@@ -16,6 +16,17 @@ public sealed class CmfSong
     public IReadOnlyList<byte[]> Instruments { get; private init; } = [];
     public IReadOnlyList<CmfEvent> Events { get; private init; } = [];
 
+    /// <summary>A copy of this song with another event list (tests use it to mute channels).</summary>
+    internal CmfSong WithEvents(IReadOnlyList<CmfEvent> events) => new()
+    {
+        TicksPerQuarter = TicksPerQuarter,
+        Tempo = Tempo,
+        TicksPerSecond = TicksPerSecond,
+        EndTick = EndTick,
+        Instruments = Instruments,
+        Events = events,
+    };
+
     /// <summary>Loads an already resolved path; null for any failure (missing, unreadable, unplayable). Never throws.</summary>
     public static CmfSong? Load(string path)
     {

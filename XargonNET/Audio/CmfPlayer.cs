@@ -2,8 +2,8 @@ namespace XargonNET.Audio;
 
 /// <summary>
 /// CMF sequencer back end: turns song events (note on/off, program change, controllers) into OPL2 register
-/// writes. Melodic notes only; percussion channels are handled elsewhere (here they are ignored while rhythm
-/// mode is on and played as ordinary melodic channels while it is off). <see cref="Apply"/> allocates nothing,
+/// writes. Channels 11-15 are the five drums (bass, snare, tom-tom, cymbal, hi-hat) while rhythm mode (controller
+/// 103) is on and ordinary melodic channels while it is off. <see cref="Apply"/> allocates nothing,
 /// so it can run on the audio thread.
 /// <para>
 /// Deferred key-on: the OPL2 only restarts an envelope when it sees the key off for at least one output sample
@@ -44,6 +44,17 @@ public sealed class CmfPlayer
     private long _clock;
     private long _releaseClock;
 
+    // Rhythm mode drums, indexed by channel - 11 (bass, snare, tom, cymbal, hi-hat). Drum d owns BD bit 4 - d.
+    private int _bd;                                          // drum key bits of register 0xBD (bits 4..0), without bit 5
+    private int _pendingBd;                                   // drum bits waiting for CommitPendingKeyOns
+    private readonly int[] _drumNote = new int[5];            // note of the drum that is keyed; -1 = not keyed
+
+    // Hardware voice and operator offset(s) of each drum. Voice 6 = bass drum (both operators: modulator slot 0x10
+    // and carrier slot 0x13); voice 7 = hi-hat (modulator-slot operator 0x11) and snare (carrier-slot operator 0x14);
+    // voice 8 = tom-tom (modulator-slot operator 0x12) and top cymbal (carrier-slot operator 0x15).
+    private static readonly int[] DrumVoice = [6, 7, 8, 8, 7];
+    private static readonly int[] DrumOperator = [0x10, 0x14, 0x12, 0x15, 0x11];
+
     public CmfPlayer(IOplPort port, CmfSong song, bool retuneSoundingNotes = true)
     {
         _port = port;
@@ -69,6 +80,20 @@ public sealed class CmfPlayer
         for (int v = 0; v < Voices; v++) { _sounding[v] = false; _voiceChannel[v] = -1; _voiceNote[v] = -1; _voiceAge[v] = 0; _voiceB0[v] = 0; _pendingKeyOn[v] = false; _voiceReleased[v] = 0; }
         _clock = 0;
         _releaseClock = 0;
+        _bd = 0;
+        _pendingBd = 0;
+        for (int d = 0; d < 5; d++) _drumNote[d] = -1;
+    }
+
+    /// <summary>True while a retriggered or stolen note (melodic or drum) waits for <see cref="CommitPendingKeyOns"/>.</summary>
+    internal bool HasPendingKeyOns
+    {
+        get
+        {
+            if (_pendingBd != 0) return true;
+            for (int v = 0; v < Voices; v++) if (_pendingKeyOn[v]) return true;
+            return false;
+        }
     }
 
     /// <summary>Key off every sounding voice (keeping its frequency bits so the release tail has the right pitch)
@@ -77,7 +102,13 @@ public sealed class CmfPlayer
     {
         for (int v = 0; v < Voices; v++)
             if (_sounding[v]) KeyOff(v);
-        if (_rhythm) _port.WriteReg(0xBD, 0x20);
+        if (_rhythm)
+        {
+            _bd = 0;
+            _pendingBd = 0;
+            for (int d = 0; d < 5; d++) _drumNote[d] = -1;
+            _port.WriteReg(0xBD, 0x20);
+        }
     }
 
     /// <summary>
@@ -93,6 +124,12 @@ public sealed class CmfPlayer
             if (!_pendingKeyOn[v]) continue;
             _pendingKeyOn[v] = false;
             _port.WriteReg(0xB0 + v, (byte)(_voiceB0[v] | 0x20));
+        }
+        if (_pendingBd != 0)
+        {
+            _bd |= _pendingBd;
+            _pendingBd = 0;
+            _port.WriteReg(0xBD, (byte)(0x20 | _bd));
         }
     }
 
@@ -144,11 +181,93 @@ public sealed class CmfPlayer
     {
         if (on == _rhythm) return;
         _rhythm = on;
+        _bd = 0;
+        _pendingBd = 0;
+        for (int d = 0; d < 5; d++) _drumNote[d] = -1;
         _port.WriteReg(0xBD, (byte)(on ? 0x20 : 0x00));
         if (on)
+        {
             // voices 6-8 now belong to the drums: stop any melodic note held there
             for (int v = 6; v < Voices; v++)
                 if (_sounding[v]) { KeyOff(v); _voiceChannel[v] = -1; }
+            // channels 11-15 are drums from now on: a melodic note they still hold would never see its note-off
+            for (int v = 0; v < 6; v++)
+                if (_sounding[v] && _voiceChannel[v] >= 11) KeyOff(v);
+        }
+    }
+
+    private static int DrumIndex(int ch) => ch - 11;
+
+    private void DrumOn(int ch, int note, int velocity)
+    {
+        int d = DrumIndex(ch), voice = DrumVoice[d], bit = 1 << (4 - d);
+        bool setNow = (_bd & bit) == 0 && (_pendingBd & bit) == 0;
+        if ((_bd & bit) != 0)
+        {
+            // retrigger: key the drum off now, key it on again at CommitPendingKeyOns (after >= 1 chip sample)
+            _bd &= ~bit;
+            _pendingBd |= bit;
+            _port.WriteReg(0xBD, (byte)(0x20 | _bd));
+        }
+        LoadDrumInstrument(d, ch, velocity);
+        // Pitch of the shared voice (last note wins), key-on bit of 0xB0+voice kept CLEAR: in rhythm mode the drum
+        // is keyed only through 0xBD.
+        ComputeFrequency(note, _fineOffset[ch], out int block, out int fnum);
+        _port.WriteReg(0xA0 + voice, (byte)(fnum & 0xFF));
+        _port.WriteReg(0xB0 + voice, (byte)(block << 2 | fnum >> 8));
+        _drumNote[d] = note;
+        if (setNow)
+        {
+            _bd |= bit;
+            _port.WriteReg(0xBD, (byte)(0x20 | _bd));
+        }
+    }
+
+    private void DrumOff(int ch, int note)
+    {
+        int d = DrumIndex(ch), bit = 1 << (4 - d);
+        if (_drumNote[d] != note) return; // a note-off for a note that is not sounding is ignored
+        _drumNote[d] = -1;
+        _pendingBd &= ~bit;
+        if ((_bd & bit) == 0) return;
+        _bd &= ~bit;
+        _port.WriteReg(0xBD, (byte)(0x20 | _bd));
+    }
+
+    /// <summary>
+    /// Percussion instruments (CMF description): the bass drum uses both operators of the record, every other drum
+    /// uses the record's MODULATOR half only, written to the drum's hardware operator (which for the snare and the
+    /// cymbal is the carrier slot of their voice). The feedback/connection byte goes to the drum's voice.
+    /// </summary>
+    private void LoadDrumInstrument(int d, int ch, int velocity)
+    {
+        int prog = _program[ch];
+        if (prog < 0 && _song.Instruments.Count > 0) prog = 0;
+        byte[] r = prog >= 0 && _song.Instruments[prog].Length >= 11 ? _song.Instruments[prog] : SilentInstrument;
+        int voice = DrumVoice[d], o = DrumOperator[d];
+        int att = VelocityToAttenuation(velocity);
+
+        if (d == 0)
+        {
+            int c = o + 3;
+            bool additive = (r[10] & 1) != 0;
+            WriteOperator(o, r[0], additive ? Attenuate(r[2], att) : r[2], r[4], r[6], r[8]);
+            WriteOperator(c, r[1], Attenuate(r[3], att), r[5], r[7], r[9]);
+        }
+        else
+        {
+            WriteOperator(o, r[0], Attenuate(r[2], att), r[4], r[6], r[8]);
+        }
+        _port.WriteReg(0xC0 + voice, (byte)(r[10] & 0x0F));
+    }
+
+    private void WriteOperator(int o, int characteristic, int scale, int attackDecay, int sustainRelease, int wave)
+    {
+        _port.WriteReg(0x20 + o, (byte)characteristic);
+        _port.WriteReg(0x40 + o, (byte)scale);
+        _port.WriteReg(0x60 + o, (byte)attackDecay);
+        _port.WriteReg(0x80 + o, (byte)sustainRelease);
+        _port.WriteReg(0xE0 + o, (byte)(wave & 3));
     }
 
     private void SetOffset(int ch, int offset128)
@@ -164,8 +283,9 @@ public sealed class CmfPlayer
 
     private void NoteOn(int ch, int note, int velocity)
     {
-        if ((uint)note > 127 || IsPercussion(ch)) return;
+        if ((uint)note > 127) return;
         velocity = Math.Min(velocity, 127);
+        if (IsPercussion(ch)) { DrumOn(ch, note, velocity); return; }
 
         int voice = FindSoundingVoice(ch, note);
         if (voice < 0) voice = Allocate(ch);
@@ -187,7 +307,7 @@ public sealed class CmfPlayer
 
     private void NoteOff(int ch, int note)
     {
-        if (IsPercussion(ch)) return;
+        if (IsPercussion(ch)) { DrumOff(ch, note); return; }
         int voice = FindSoundingVoice(ch, note);
         if (voice >= 0) KeyOff(voice); // a note-off for a note that is not sounding is ignored
     }

@@ -1,0 +1,406 @@
+using System.Numerics;
+using Xunit;
+using XargonNET.Assets;
+using XargonNET.Audio;
+
+namespace XargonNET.Tests;
+
+public class MusicSourceTests
+{
+    // Loud, instant-attack, sustained (EG type bit 0x20), instant sustain, fast release (15): FM, modulator silent.
+    private static readonly byte[] Loud = [0x21, 0x21, 0x3F, 0x00, 0xF0, 0xF0, 0x0F, 0x0F, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0];
+
+    // Fast attack, decays to silence in about a second, instant release: only a restarted envelope sounds again.
+    private static readonly byte[] Pluck = [0x01, 0x01, 0x3F, 0x00, 0xFA, 0xFA, 0xF5, 0xF5, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0];
+
+    private static string Assets => AssetSet.FindAssetsDir();
+
+    private static CmfSong LoadReal(string name)
+    {
+        string path = Directory.EnumerateFiles(Assets).First(p => string.Equals(Path.GetFileName(p), name, StringComparison.OrdinalIgnoreCase));
+        return CmfSong.Load(path) ?? throw new InvalidOperationException(name + " did not load");
+    }
+
+    private static List<string> AllSongs() =>
+        Directory.EnumerateFiles(Assets)
+            .Where(p => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p).ToUpperInvariant(), @"^SONG_[0-9D]+\.XR[0-3]$"))
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>A synthetic song: (tick, status, d1, d2) events in tick order, then end-of-track at endTick.</summary>
+    private static CmfSong Synth(long endTick, IEnumerable<(long Tick, byte Status, byte D1, byte D2)> events, int tempo = 120, int tpq = 48)
+    {
+        var music = new List<byte>();
+        void Vlq(long v)
+        {
+            var parts = new Stack<byte>();
+            parts.Push((byte)(v & 0x7F));
+            for (v >>= 7; v > 0; v >>= 7) parts.Push((byte)(v & 0x7F | 0x80));
+            music.AddRange(parts);
+        }
+        long last = 0;
+        foreach (var e in events)
+        {
+            Vlq(e.Tick - last); last = e.Tick;
+            music.Add(e.Status); music.Add(e.D1);
+            if ((e.Status & 0xF0) != 0xC0) music.Add(e.D2);
+        }
+        Vlq(endTick - last);
+        music.AddRange([0xFF, 0x2F, 0x00]);
+
+        var d = new byte[0x2A + 32 + music.Count];
+        "CTMF"u8.CopyTo(d);
+        d[4] = 1; d[5] = 1;
+        void W(int o, int v) { d[o] = (byte)v; d[o + 1] = (byte)(v >> 8); }
+        W(6, 0x2A); W(8, 0x2A + 32); W(10, tpq); W(12, 96); W(0x24, 2); W(0x26, tempo);
+        Loud.CopyTo(d, 0x2A);
+        Pluck.CopyTo(d, 0x2A + 16);
+        music.CopyTo(d, 0x2A + 32);
+        Assert.True(CmfSong.TryParse(d, out var song, out var err), err);
+        return song;
+    }
+
+    private static (long, byte, byte, byte) On(long tick, int ch, int note) => (tick, (byte)(0x90 | ch), (byte)note, (byte)127);
+    private static (long, byte, byte, byte) Off(long tick, int ch, int note) => (tick, (byte)(0x80 | ch), (byte)note, (byte)0);
+
+    private static short[] RenderAll(MusicSource s, int frames, int chunkFrames)
+    {
+        var all = new short[frames * 2];
+        for (int pos = 0; pos < frames; pos += chunkFrames)
+        {
+            int n = Math.Min(chunkFrames, frames - pos);
+            Assert.Equal(n, s.Render(all.AsSpan(pos * 2, n * 2)));
+        }
+        return all;
+    }
+
+    private static int Peak(ReadOnlySpan<short> stereo, int from, int to)
+    {
+        int peak = 0;
+        for (int i = from * 2; i < to * 2; i++) peak = Math.Max(peak, Math.Abs((int)stereo[i]));
+        return peak;
+    }
+
+    // ---- exact timing ----
+
+    [Fact]
+    public void EventSampleIsAnExactFloorOfTheRationalTime()
+    {
+        var song = Synth(10, [On(0, 0, 60)], tempo: 121, tpq: 47); // 2,880,000 / 5687 = 506.41 samples per tick
+        Assert.Equal(0, MusicSource.EventSample(song, 0));
+        Assert.Equal(506, MusicSource.EventSample(song, 1));
+        Assert.Equal(1012, MusicSource.EventSample(song, 2)); // 1012.8: floor, not round
+        foreach (long tick in new long[] { 3, 7, 1000, 123_456_789, 1L << 40, (1L << 50) + 12345 })
+            Assert.Equal((long)(tick * (BigInteger)2_880_000 / (121 * 47)), MusicSource.EventSample(song, tick));
+        var real = Synth(10, [On(0, 0, 60)]);
+        Assert.Equal(500, MusicSource.EventSample(real, 1)); // 96 ticks per second = 500 samples per tick
+        Assert.Equal(48000, MusicSource.EventSample(real, 96));
+    }
+
+    [Fact]
+    public void EventsFireAtTheExactSample()
+    {
+        var song = Synth(192, [On(96, 0, 69), Off(150, 0, 69)]);
+        var s = new MusicSource(song, loop: false);
+        var pcm = RenderAll(s, 60000, 4096);
+        Assert.True(Peak(pcm, 0, 48000) <= 2, "nothing may sound before the event time");
+        int first = -1;
+        for (int i = 48000; i < 60000; i++)
+            if (Math.Abs((int)pcm[i * 2]) > 32) { first = i; break; }
+        Assert.True(first >= 48000, "onset not before the event");
+        // measured chip + resampler latency: the event is applied before sample 48000 is generated, the chip
+        // reacts within the resampler's one-native-sample lookahead
+        Assert.InRange(first - 48000, 0, 8);
+        for (int i = 0; i < pcm.Length; i += 2) Assert.Equal(pcm[i], pcm[i + 1]);
+    }
+
+    [Fact]
+    public void NoDriftOverManyLoops()
+    {
+        foreach (var (tempo, tpq) in new[] { (120, 48), (121, 47), (97, 31) })
+        {
+            var song = Synth(10, [On(0, 0, 60)], tempo, tpq);
+            var s = new MusicSource(song);
+            long len = (long)(10 * (BigInteger)2_880_000 / (tempo * tpq));
+            Assert.Equal(len, s.LoopLengthSamples);
+            Assert.Equal(100_000 * len, s.LoopOriginSample(100_000));
+            Assert.Equal(len, s.LoopOriginSample(1));
+            Assert.Equal(0, s.LoopOriginSample(0));
+        }
+    }
+
+    [Fact]
+    public void LoopsRestartExactlyOnTheLoopLength()
+    {
+        // a note at tick 5 of a 10-tick song (5000 samples): its onset lands 2500 samples into every loop
+        var song = Synth(10, [On(5, 0, 69), Off(8, 0, 69)]);
+        var s = new MusicSource(song);
+        const int loops = 50;
+        var pcm = RenderAll(s, loops * 5000 + 1, 777); // +1: the restart of the 51st loop happens at its first sample
+        Assert.Equal(loops, s.LoopCount);
+        Assert.Equal(loops * 5000L + 1, s.Position);
+        for (int k = 0; k < loops; k++)
+        {
+            int first = -1;
+            for (int i = k * 5000; i < (k + 1) * 5000; i++)
+                if (Math.Abs((int)pcm[i * 2]) > 32) { first = i - k * 5000; break; }
+            Assert.InRange(first, 2500, 2508);
+        }
+    }
+
+    [Fact]
+    public void LoopLengthFollowsTheTempoOfTheSong()
+    {
+        var song = Synth(10, [On(5, 0, 69), Off(8, 0, 69)], tempo: 121, tpq: 47);
+        var s = new MusicSource(song);
+        long len = s.LoopLengthSamples; // floor(10 * 2,880,000 / 5687) = 5064
+        Assert.Equal(5064, len);
+        var pcm = RenderAll(s, (int)(7 * len) + 1, 1000);
+        Assert.Equal(7, s.LoopCount);
+        for (int k = 0; k < 7; k++)
+        {
+            long start = k * len, onset = start + MusicSource.EventSample(song, 5);
+            Assert.True(Peak(pcm, (int)start + 100, (int)onset) <= 2, "quiet before the event of loop " + k);
+            Assert.True(Peak(pcm, (int)onset + 8, (int)onset + 400) > 500, "note of loop " + k);
+        }
+    }
+
+    [Fact]
+    public void LoopRestartLeavesNoStuckNotes()
+    {
+        // a note keyed at tick 5 and never released: the loop point must silence it (the next loop keys it again at tick 5)
+        var song = Synth(10, [On(5, 3, 60)]);
+        var s = new MusicSource(song);
+        var pcm = RenderAll(s, 5 * 5000, 999);
+        for (int k = 0; k < 5; k++)
+        {
+            int start = k * 5000;
+            if (k > 0) Assert.True(Peak(pcm, start + 1500, start + 2400) <= 2, $"stuck note in loop {k}");
+            Assert.True(Peak(pcm, start + 2600, start + 4900) > 500, $"note missing in loop {k}");
+        }
+    }
+
+    [Fact]
+    public void NonLoopingSongFinishesAfterTheTail()
+    {
+        var song = Synth(10, [On(0, 0, 60)]); // held to the end tick, then released
+        var s = new MusicSource(song, loop: false);
+        Assert.False(s.Finished);
+        const int end = 5000, total = end + 96000;
+        var pcm = RenderAll(s, total - 1, 1000);
+        Assert.False(s.Finished);
+        Assert.True(Peak(pcm, end - 100, end) > 500);
+        Assert.True(Peak(pcm, end + 8, end + 40) > 20, "the release tail is rendered");
+        Assert.True(Peak(pcm, total - 3000, total - 1) <= 2, "silent by the end of the tail");
+        var last = new short[2];
+        Assert.Equal(1, s.Render(last));
+        Assert.True(s.Finished);
+        var more = new short[64];
+        Array.Fill(more, (short)7);
+        Assert.Equal(32, s.Render(more));
+        Assert.All(more, v => Assert.Equal(0, v));
+        Assert.True(s.Finished);
+    }
+
+    [Fact]
+    public void NonLoopingFinishInsideOneLargeRenderZeroFillsTheRest()
+    {
+        var song = Synth(10, [On(0, 0, 60), Off(2, 0, 60)]);
+        var s = new MusicSource(song, loop: false);
+        var buf = new short[2 * 120000 + 1];
+        Array.Fill(buf, (short)5);
+        Assert.Equal(120000, s.Render(buf));
+        Assert.True(s.Finished);
+        Assert.Equal(0, buf[^1]); // odd trailing short zeroed
+        for (int i = 2 * (5000 + 96000); i < buf.Length; i++) Assert.Equal(0, buf[i]);
+        Assert.True(Peak(buf, 600, 1000) > 500);
+    }
+
+    [Fact]
+    public void StopSilencesAndRestartResumesFromTheStart()
+    {
+        var song = Synth(192, [On(10, 0, 69), Off(150, 0, 69)]);
+        var s = new MusicSource(song);
+        var first = RenderAll(s, 8000, 1000);
+        Assert.True(Peak(first, 5100, 8000) > 500);
+        s.Stop();
+        var silent = new short[2000];
+        Array.Fill(silent, (short)3);
+        Assert.Equal(1000, s.Render(silent));
+        Assert.All(silent, v => Assert.Equal(0, v));
+        Assert.False(s.Finished);
+        s.Restart();
+        var again = RenderAll(s, 8000, 333);
+        Assert.Equal(first, again); // a restart replays the song from a clean chip: identical output
+        s.Stop();
+        s.Restart();
+        s.Restart();
+        Assert.Equal(first, RenderAll(s, 8000, 8000));
+    }
+
+    [Fact]
+    public void RestartAfterFinishPlaysAgain()
+    {
+        var song = Synth(10, [On(0, 0, 60), Off(5, 0, 60)]);
+        var s = new MusicSource(song, loop: false);
+        var a = RenderAll(s, 5000 + 96000, 8192);
+        Assert.True(s.Finished);
+        s.Restart();
+        Assert.False(s.Finished);
+        var b = RenderAll(s, 5000 + 96000, 4096);
+        Assert.Equal(a, b);
+        Assert.True(s.Finished);
+    }
+
+    [Fact]
+    public void ChunkingDoesNotChangeTheOutput()
+    {
+        var song = LoadReal("SONG_1.XR1");
+        var one = RenderAll(new MusicSource(song), 96000, 96000);
+        Assert.True(Peak(one, 0, 96000) > 500);
+        foreach (int chunk in new[] { 1, 333, 4096 })
+            Assert.Equal(one, RenderAll(new MusicSource(song), 96000, chunk));
+    }
+
+    [Fact]
+    public void ChunkingDoesNotChangeTheOutputWithRetriggersLoopsAndDrums()
+    {
+        // same note retriggered every tick (deferred key-ons), drums retriggered, short loops
+        var ev = new List<(long, byte, byte, byte)> { (0, 0xB0, 103, 1) };
+        for (int t = 0; t < 10; t++)
+        {
+            ev.Add(On(t, 0, 60));
+            ev.Add(On(t, 12, 40)); ev.Add(On(t, 15, 50)); ev.Add(On(t, 11, 36));
+            if (t % 3 == 2) ev.Add(Off(t, 12, 40));
+        }
+        var song = Synth(12, ev);
+        var one = RenderAll(new MusicSource(song), 40000, 40000);
+        Assert.True(Peak(one, 0, 40000) > 500);
+        foreach (int chunk in new[] { 1, 7, 333, 4096 })
+            Assert.Equal(one, RenderAll(new MusicSource(song), 40000, chunk));
+    }
+
+    [Fact]
+    public void RetriggerRestartsTheEnvelopeThroughTheCommitPath()
+    {
+        // plucked note (decays to silence); the same note again at tick 96 (sample 48000): only a restarted envelope sounds
+        var song = Synth(300, [(0, 0xC0, 1, 0), On(0, 0, 69), On(96, 0, 69)]);
+        var pcm = RenderAll(new MusicSource(song, loop: false), 60000, 4096);
+        int first = Peak(pcm, 0, 2000);
+        Assert.True(first > 500, $"first note {first}");
+        Assert.True(Peak(pcm, 47000, 47990) < first / 4, "decayed before the retrigger");
+        Assert.True(Peak(pcm, 48010, 50000) > first * 0.7, "retriggered note restarts its envelope");
+    }
+
+    // ---- real songs ----
+
+    [Fact]
+    public void RealSongsProduceSoundAndNoExceptions()
+    {
+        var files = AllSongs();
+        Assert.Equal(41, files.Count);
+        var buf = new short[96000 * 2 / 20];
+        foreach (var file in files)
+        {
+            var song = CmfSong.Load(file)!;
+            var s = new MusicSource(song);
+            double energy = 0; int clipped = 0, peak = 0;
+            for (int block = 0; block < 20; block++) // 3 seconds
+            {
+                Assert.Equal(buf.Length / 2, s.Render(buf));
+                foreach (short v in buf)
+                {
+                    energy += (double)v * v;
+                    int a = Math.Abs((int)v);
+                    if (a >= 32767) clipped++;
+                    if (a > peak) peak = a;
+                }
+            }
+            string name = Path.GetFileName(file);
+            Assert.True(energy > 1e6, $"{name}: energy {energy}");
+            Assert.Equal(0, clipped);
+            // measured: loudest song peaks at 26793 (before the mixer's halving); 30000 leaves headroom for nothing but a bug
+            Assert.True(peak < 30000, $"{name}: peak {peak}");
+        }
+    }
+
+    private static bool HasRhythm(CmfSong song) =>
+        song.Events.Any(e => e.Kind == CmfEventKind.Controller && e.Data1 == 103 && e.Data2 > 0);
+
+    [Fact]
+    public void DrumsAreAudibleInSongsWithRhythmMode()
+    {
+        int checkedSongs = 0;
+        var seen = new HashSet<(int, long, int)>();
+        foreach (var file in AllSongs())
+        {
+            var song = CmfSong.Load(file)!;
+            if (!HasRhythm(song) || !seen.Add((song.Events.Count, song.EndTick, song.Events[^1].Data1))) continue; // several songs are shipped twice
+            var firstDrum = song.Events.FirstOrDefault(e => e.Kind == CmfEventKind.NoteOn && e.Channel >= 11);
+            if (firstDrum == default) continue;
+            checkedSongs++;
+            int frames = (int)Math.Min(20L * 48000, MusicSource.EventSample(song, firstDrum.Tick) + 48000);
+            var with = RenderAll(new MusicSource(song), frames, 8192);
+            var muted = RenderAll(new MusicSource(song.WithEvents(song.Events.Where(e => e.Channel < 11 || e.Kind != CmfEventKind.NoteOn).ToList())), frames, 8192);
+            double diff = 0;
+            for (int i = 0; i < with.Length; i += 2) { double d = with[i] - muted[i]; diff += d * d; }
+            double rms = Math.Sqrt(diff / frames);
+            Assert.True(rms > 30, $"{Path.GetFileName(file)}: drum contribution RMS {rms}");
+        }
+        Assert.True(checkedSongs > 0, "no song with rhythm mode found");
+    }
+
+    // ---- real-time behaviour ----
+
+    [Fact]
+    public void RenderIsAllocationFreeInSteadyState()
+    {
+        var ev = new List<(long, byte, byte, byte)> { (0, 0xB0, 103, 1) };
+        for (int t = 0; t < 10; t++) { ev.Add(On(t, 0, 60 + t)); ev.Add(On(t, 12, 40)); ev.Add(On(t, 0, 60 + t)); }
+        var synth = new MusicSource(Synth(12, ev));
+        var real = new MusicSource(LoadReal("SONG_1.XR1"));
+        var buf = new short[1024];
+        foreach (var s in new[] { synth, real })
+        {
+            for (int i = 0; i < 200; i++) s.Render(buf); // warm up (JIT, first-use)
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 400; i++) s.Render(buf); // crosses many loop points for the synthetic song
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.True(synth.LoopCount > 5);
+    }
+
+    [Fact]
+    public void ConcurrentRestartStopAndRenderIsSafe()
+    {
+        var s = new MusicSource(LoadReal("SONG_1.XR1"));
+        using var cts = new CancellationTokenSource();
+        var errors = new List<Exception>();
+        var renderer = new Thread(() =>
+        {
+            var buf = new short[2048];
+            try { while (!cts.IsCancellationRequested) s.Render(buf); }
+            catch (Exception e) { lock (errors) errors.Add(e); }
+        });
+        var poker = new Thread(() =>
+        {
+            try
+            {
+                var rng = new Random(1);
+                while (!cts.IsCancellationRequested)
+                {
+                    switch (rng.Next(3)) { case 0: s.Restart(); break; case 1: s.Stop(); break; default: _ = s.Finished; break; }
+                    Thread.Yield();
+                }
+            }
+            catch (Exception e) { lock (errors) errors.Add(e); }
+        });
+        renderer.Start(); poker.Start();
+        Thread.Sleep(1000);
+        cts.Cancel();
+        Assert.True(renderer.Join(5000) && poker.Join(5000), "threads did not finish within 5 s");
+        Assert.Empty(errors);
+        s.Restart();
+        Assert.True(Peak(RenderAll(s, 48000, 4096), 0, 48000) > 500); // still plays after the storm
+    }
+}
