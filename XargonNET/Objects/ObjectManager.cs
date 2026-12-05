@@ -722,13 +722,14 @@ public sealed class ObjectManager
     /// counter and add a heart (blue hero flash unless invincible). The C runs it only when the status bar
     /// is redrawn (statmodflg, set by every health/fruit change); the port redraws every frame, and the
     /// rule is self-resetting, so calling it once per frame before Hud.Draw is equivalent. At 5 hearts
-    /// the counter stays 16 until damage lowers health. (The snd_getheart sound is not ported yet.)
+    /// the counter stays 16 until damage lowers health. The heart plays (3, GetHeart) once.
     /// </summary>
     public void UpdateFruitHeart()
     {
         if (Pl.Fruit >= 16 && Pl.Health < 5)
         {
             Pl.Fruit = 0; Pl.Health++;
+            PlaySound(3, Snd.GetHeart); // xargon.c:199
             if (InvCount(Inv.Invin) == 0) Pl.Ouched = -4;
         }
     }

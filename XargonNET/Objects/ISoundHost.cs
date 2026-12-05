@@ -17,3 +17,12 @@ public sealed class NullSoundHost : ISoundHost
     public static readonly NullSoundHost Instance = new();
     public void Play(int priority, int sound) { }
 }
+
+/// <summary>
+/// A host that always forwards to whatever <paramref name="target"/> currently returns. UI components are built once
+/// but the game's <c>SoundEngine</c> is rebuilt on every episode mount, so they hold this instead of an engine.
+/// </summary>
+public sealed class ForwardingSoundHost(Func<ISoundHost> target) : ISoundHost
+{
+    public void Play(int priority, int sound) => target().Play(priority, sound);
+}
