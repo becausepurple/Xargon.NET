@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -180,12 +181,21 @@ public sealed partial class Behaviors
         switch (msg)
         {
             case Msg.TrigOn:
+                if (p.State == 1) _w.PlaySound(2, Snd.SwitchOn);
                 dochange = true; oldcell = _w.BoardCell(xc, yc); newcell = dircell; break;
             case Msg.TrigOff:
+                if (p.State == 1) _w.PlaySound(2, Snd.SwitchOff);
                 dochange = true; oldcell = dircell; newcell = 0; break;
             case Msg.Trigger:
-                if (_w.BoardCell(xc, yc) == dircell) { newcell = 0; oldcell = dircell; }
+                // Literal to the C (msg_bridger): its `else newcell=dircell; { ... }` leaves the braced block
+                // outside the else, so the switch-on sound plays on retract too, right after switch-off.
+                if (_w.BoardCell(xc, yc) == dircell)
+                {
+                    newcell = 0; oldcell = dircell;
+                    if (p.State == 1) _w.PlaySound(2, Snd.SwitchOff);
+                }
                 else { newcell = dircell; oldcell = _w.BoardCell(xc, yc); }
+                if (p.State == 1) _w.PlaySound(2, Snd.SwitchOn);
                 dochange = true;
                 ConsumePad(z);
                 break;
@@ -232,6 +242,7 @@ public sealed partial class Behaviors
                 break;
             case Msg.Trigger:
                 p.State = 1;
+                _w.PlaySound(4, Snd.SwitchOn);
                 if (_w.Obj(z).Kind == ObjectKind.Pad)
                 {
                     _w.AddObj(ObjectKind.Flash, _w.Obj(z).X - 1, _w.Obj(z).Y - 3, 0, 0); // flash
