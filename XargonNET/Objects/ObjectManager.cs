@@ -351,6 +351,17 @@ public sealed class ObjectManager
         else if (bk >= Tiles.Comp1 && bk <= Tiles.Comp3 && gc == 0) Cycle(Tiles.Comp1, Tiles.Comp3);
         else if ((bk == Tiles.EyeCl || bk == Tiles.EyeOp) && XrRandom(200) == 0)
             _board.SetCell(x, y, bk == Tiles.EyeCl ? Tiles.EyeOp : Tiles.EyeCl);
+        else if (bk == Tiles.Arrow1 && XrRandom(100) == 0)
+        {
+            // Like the C, no "screen modified" result: the chain just falls through.
+            AddObj(ObjectKind.Arrow, (x << 4) + 12, (y << 4) + 6, 4, 0);
+            PlaySound(2, Snd.EnemyFire);
+        }
+        else if (bk == Tiles.Arrow2 && XrRandom(90) == 0)
+        {
+            AddObj(ObjectKind.Arrow, (x << 4) - 8, (y << 4) + 6, -4, 1);
+            PlaySound(2, Snd.EnemyFire);
+        }
         else if (bk >= Tiles.WaterT1 && bk <= Tiles.WaterT8 && (gc & 1) != 0) Cycle(Tiles.WaterT1, Tiles.WaterT8);
         else if (bk >= Tiles.WaterEnd1 && bk <= Tiles.WaterWav8 && (gc & 1) != 0)
         {

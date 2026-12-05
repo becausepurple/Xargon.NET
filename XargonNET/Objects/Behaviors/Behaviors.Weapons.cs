@@ -114,6 +114,28 @@ public sealed partial class Behaviors
         return 0;
     }
 
+    /// <summary>msg_arrow: fired by the arrow tiles; accelerates, wobbles up and down, dies on a wall or
+    /// off-screen. Only the hero touches it (the kind has no msgtouch flag; the hero's side reaches it).</summary>
+    private int Arrow(int n, int msg, int z)
+    {
+        var p = _w.Obj(n);
+        int sh = Table(ObjectKind.Arrow) + 17;
+        switch (msg)
+        {
+            case Msg.Update:
+                if (!_w.OnScreen(n)) { _w.KillObj(n); return 1; }
+                p.Counter = (p.Counter + 1) & 7;
+                p.Xd += p.Xd > 0 ? 1 : -1;
+                if (_w.JustMove(n, p.X + p.Xd, p.Y + Ydtab4[p.Counter / 2]) == 0) _w.KillObj(n);
+                return 1;
+            case Msg.Draw: _w.DrawSprite(sh + p.Yd, p.X, p.Y); break;
+            case Msg.Touch:
+                if (TouchHurtPlayer(n, z, 0)) { _w.KillObj(n); return 1; }
+                break;
+        }
+        return 0;
+    }
+
     private int Fireball(int n, int msg, int z)
     {
         var p = _w.Obj(n);

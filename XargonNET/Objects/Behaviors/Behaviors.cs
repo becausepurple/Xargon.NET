@@ -36,6 +36,7 @@ public sealed partial class Behaviors
         _w.Register(ObjectKind.Bonus, Bonus);
         _w.Register(ObjectKind.Laser, Laser);
         _w.Register(ObjectKind.Torpedo, Torpedo);
+        _w.Register(ObjectKind.Arrow, Arrow);
         _w.Register(ObjectKind.Fireball, Fireball);
         _w.Register(ObjectKind.HitWall, HitWall);
         _w.Register(ObjectKind.FireExpl, FireExpl);
