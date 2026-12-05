@@ -49,7 +49,7 @@ dotnet run --project XargonNET -- --episode 2 --board 5
 dotnet run --project XargonNET -- --assets "/home/me/xargon files" --episode 1
 ```
 
-On Windows, quote paths with spaces the same way: `--assets "D:\Games\My Xargon"`.
+On Windows, quote paths with spaces the same way: `--assets "D:\Games\My Xargon"`. Do not end a quoted path with a backslash (`"D:\Games\My Xargon\"`): the shell treats `\"` as an escaped quote. A folder name starting with `--` needs the `--assets=NAME` form.
 
 A non-default assets folder keeps its own saves and high scores, separate from the default folder's.
 
@@ -63,14 +63,20 @@ Invalid arguments print an error, then the usage text, and exit with code 1.
 | Space or Shift | Fire |
 | Ctrl or Alt | Jump |
 | G | Toggle "granny mode" (half speed) while playing |
-| Esc | Back to the menu (no in-game menu yet) |
+| N | Toggle sound effects |
+| S / L | Save / load a game |
+| B | Buy menu |
+| P | Pause |
+| F1 | Instructions |
+| Esc or Q | Open the in-game menu (save, load, instructions, inventory, buy, granny, noise, quit) |
+| Enter | Show the inventory while playing; choose in menus |
 | Enter or Space | Choose in menus, dismiss message boxes |
 
 ### Status
 
-Working: the three episodes' levels and map, enemies, pickups, platforms and doors, the bird and fish forms, death and checkpoints, text messages (signs, hints, dialog windows, level banners), the story and credits pages, and the status bar.
+Working: the three episodes' levels and map, enemies, pickups, platforms and doors, the bird and fish forms, death and checkpoints, text messages, the story and credits pages, the status bar, sound effects, saving and loading, high scores, the in-game menu, game-over screens, and the boss and episode endings.
 
-Not yet done: sound and music, saving and loading, high scores, the demo, the in-game menu and game-over screens, and the final boss and episode endings.
+Not yet done: music and the demo preview (the menu entry does nothing).
 
 ## Tests and tools
 

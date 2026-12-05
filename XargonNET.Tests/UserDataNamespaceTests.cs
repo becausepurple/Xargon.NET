@@ -11,7 +11,7 @@ public sealed class UserDataNamespaceTests : IDisposable
 
     public void Dispose()
     {
-        try { if (Directory.Exists(_tmp)) Directory.Delete(_tmp, true); } catch (IOException) { }
+        try { if (Directory.Exists(_tmp)) Directory.Delete(_tmp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static string Segment(UserDataStore baseStore, UserDataStore custom)
@@ -19,6 +19,20 @@ public sealed class UserDataNamespaceTests : IDisposable
         var prefix = baseStore.Root! + Path.DirectorySeparatorChar;
         Assert.StartsWith(prefix, custom.Root!);
         return custom.Root![prefix.Length..];
+    }
+
+    [Theory]
+    [InlineData("a\0b")]
+    [InlineData("")]
+    public void ForAssetsIsTotal(string bad)
+    {
+        var s = Base();
+        UserDataStore r = s.ForAssets(bad, false); // must not throw
+        Assert.NotSame(s, r);
+        // Observed: NUL and "" both make Path.GetFullPath throw ArgumentException on every OS, so the store is unavailable.
+        // Holding either unavailable or a safe namespaced store keeps the assertion OS-independent.
+        Assert.True(!r.IsAvailable || r.Root!.StartsWith(s.Root! + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        Assert.False(r.IsAvailable);
     }
 
     [Fact]

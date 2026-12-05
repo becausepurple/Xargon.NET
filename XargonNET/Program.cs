@@ -155,11 +155,20 @@ if (args.Length > 0)
 }
 
 using var app = new GameApp(plan);
-if (!app.Init())
+try
 {
-    Console.WriteLine("Failed to initialize. Exiting.");
+    if (!app.Init())
+    {
+        Console.WriteLine("Failed to initialize. Exiting.");
+        return 1;
+    }
+
+    app.Run();
+    return 0;
+}
+catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+{
+    // e.g. a fan folder that passed detection but lacks INTRO/STORY/board files
+    Console.WriteLine($"Game file problem: {ex.Message}");
     return 1;
 }
-
-app.Run();
-return 0;

@@ -13,7 +13,7 @@ public static class EpisodeSelectScreen
         "", "BEYOND REALITY", "THE SECRET CHAMBER", "XARGON'S FURY",
     };
 
-    public static void Draw(VgaScreen screen, TextRenderer text, int selected)
+    public static void Draw(VgaScreen screen, TextRenderer text, int selected, IReadOnlyList<int> available)
     {
         screen.Clear(0);
         Center(screen, text, 20, TextRenderer.Font8, 15, "X A R G O N");
@@ -21,6 +21,7 @@ public static class EpisodeSelectScreen
 
         for (int ep = 1; ep <= 3; ep++)
         {
+            if (!available.Contains(ep)) continue; // not in this folder: its row stays blank, the others keep their places
             int y = 80 + (ep - 1) * 20;
             bool on = ep == selected;
             int hi = on ? 15 : 7; // 8 is the fontcolor() two-tone cursor, so dim with 7

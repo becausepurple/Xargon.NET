@@ -643,7 +643,7 @@ public sealed class GameApp : IDisposable
         return 0;
     }
 
-    private void DrawEpisodeSelect(int sel) => EpisodeSelectScreen.Draw(_screen, _text, sel);
+    private void DrawEpisodeSelect(int sel) => EpisodeSelectScreen.Draw(_screen, _text, sel, _plan?.Episodes ?? new[] { 1, 2, 3 });
 
     // ---- Story / credits page viewer (pageview) ---------------------------------------------
 

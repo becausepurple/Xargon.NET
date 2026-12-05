@@ -16,6 +16,7 @@ public static class LaunchArgs
 {
     public const string Usage =
         "Usage: XargonNET [--assets FOLDER] [--episode 1|2|3] [--board NAME|N] [--help]\n" +
+        "  (--option=value also works; needed for a folder name that starts with --)\n" +
         "  --assets FOLDER   use the game files in FOLDER (default: the Assets folder next to the game)\n" +
         "  --episode N       start episode N (1-3) and skip the episode selection screen\n" +
         "  --board NAME|N    start a new game and enter that level, e.g. BOARD_05 or just 5\n" +
@@ -115,11 +116,6 @@ public static class LaunchArgs
         plan = null!;
         error = "";
 
-        string? defaultDir = null;
-        string? defaultError = null;
-        try { defaultDir = Normalise(findDefaultAssets()); }
-        catch (Exception ex) when (ex is DirectoryNotFoundException or IOException) { defaultError = ex.Message; }
-
         string dir;
         bool isDefault;
         if (options.AssetsDir is { } explicitDir)
@@ -135,17 +131,21 @@ public static class LaunchArgs
                 error = $"Assets folder not found: {dir}.";
                 return false;
             }
+            // The default folder only decides whether the saves are shared; any trouble finding it means "not the default".
+            string? defaultDir = null;
+            try { defaultDir = Normalise(findDefaultAssets()); }
+            catch (Exception) { }
             isDefault = defaultDir is not null
                 && PathsEqual(dir, defaultDir, OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
         }
         else
         {
-            if (defaultDir is null)
+            try { dir = Normalise(findDefaultAssets()); }
+            catch (Exception)
             {
-                error = $"Assets folder not found: {defaultError}";
+                error = "Assets folder not found (looked next to the program and in ./Assets).";
                 return false;
             }
-            dir = defaultDir;
             isDefault = true;
         }
 

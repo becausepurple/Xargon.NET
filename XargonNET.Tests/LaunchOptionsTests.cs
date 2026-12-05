@@ -11,7 +11,7 @@ public class LaunchOptionsTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_root, true); } catch (IOException) { }
+        try { Directory.Delete(_root, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private string MakeDir(string name, int[] episodes, bool lower = false, string[]? extra = null)
@@ -105,6 +105,27 @@ public class LaunchOptionsTests : IDisposable
     {
         Assert.Contains(value.Length == 0 ? "--episode" : value, ParseError("--episode=" + value));
     }
+
+    [Fact]
+    public void EpisodeValueFormats()
+    {
+        Assert.Equal(1, Parse("--episode", "01").Episode);
+        ParseError("--episode", "+1");
+        ParseError("--episode", " 2");
+    }
+
+    [Fact]
+    public void EmptyAssetsValueIsMissing() => Assert.Contains("--assets", ParseError("--assets", ""));
+
+    [Fact]
+    public void AssetsPathWithNulIsAClearError()
+    {
+        string error = ResolveError(new LaunchOptions("a\0b", null, null, false));
+        Assert.StartsWith("Assets folder not found", error);
+    }
+
+    [Fact]
+    public void UsageMentionsTheEqualsForm() => Assert.Contains("--option=value", LaunchArgs.Usage);
 
     [Fact]
     public void BadEpisodeMessageNamesValue() =>
@@ -317,8 +338,33 @@ public class LaunchOptionsTests : IDisposable
     [Fact]
     public void NoDefaultFolderIsAnErrorMessage()
     {
-        Assert.Contains("no default", ResolveError(new LaunchOptions(null, null, null, false), () => throw new DirectoryNotFoundException("no default")));
-        Assert.Contains("boom", ResolveError(new LaunchOptions(null, null, null, false), () => throw new IOException("boom")));
+        const string expected = "Assets folder not found (looked next to the program and in ./Assets).";
+        Assert.Equal(expected, ResolveError(new LaunchOptions(null, null, null, false), () => throw new DirectoryNotFoundException("no default")));
+        Assert.Equal(expected, ResolveError(new LaunchOptions(null, null, null, false), () => throw new IOException("boom")));
+        Assert.Equal(expected, ResolveError(new LaunchOptions(null, null, null, false), () => throw new UnauthorizedAccessException("denied")));
+        Assert.Equal(expected, ResolveError(new LaunchOptions(null, null, null, false), () => throw new InvalidOperationException("odd")));
+    }
+
+    [Fact]
+    public void FinderFailuresNeverFailAnExplicitRun()
+    {
+        string dir = MakeDir("ex", new[] { 1 });
+        foreach (Func<string> finder in new Func<string>[]
+                 { () => throw new UnauthorizedAccessException("x"), () => throw new InvalidOperationException("x"),
+                   () => throw new ArgumentException("x"), () => throw new NotSupportedException("x") })
+            Assert.False(Resolve(new LaunchOptions(dir, null, null, false), finder).IsDefaultAssets);
+    }
+
+    [Fact]
+    public void FinderIsNotCalledWhenAnExplicitFolderIsInvalid()
+    {
+        int calls = 0;
+        string Finder() { calls++; return _root; }
+        ResolveError(new LaunchOptions(Path.Combine(_root, "nope"), null, null, false), Finder);
+        Assert.Equal(0, calls);
+        string dir = MakeDir("one", new[] { 1 });
+        Resolve(new LaunchOptions(dir, null, null, false), Finder);
+        Assert.Equal(1, calls); // only to decide IsDefaultAssets
     }
 
     [Fact]
@@ -342,12 +388,18 @@ public class LaunchOptionsTests : IDisposable
     }
 
     [Fact]
-    public void IsDefaultAssetsIgnoresCaseOnWindows()
+    public void IsDefaultAssetsCaseRuleFollowsThePlatform()
     {
-        if (!OperatingSystem.IsWindows()) return; // only there can the same folder be spelled in another case
+        // The case folding itself is covered on every OS by PathsEqualCaseModes; here only the platform choice is
+        // asserted, using a copy that exists only in the other case where the file system is case-sensitive.
         string def = MakeDir("CaseGame", new[] { 1 });
-        string other = Path.Combine(_root, "casegame");
-        Assert.True(Resolve(new LaunchOptions(other, null, null, false), () => def).IsDefaultAssets);
+        string other = MakeDir("casegame2", new[] { 1 });
+        Assert.False(Resolve(new LaunchOptions(other, null, null, false), () => def).IsDefaultAssets);
+        bool insensitive = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+        if (insensitive)
+            Assert.True(Resolve(new LaunchOptions(Path.Combine(_root, "casegame"), null, null, false), () => def).IsDefaultAssets);
+        else
+            Assert.False(Directory.Exists(Path.Combine(_root, "casegame")) && insensitive);
     }
 
     [Fact]

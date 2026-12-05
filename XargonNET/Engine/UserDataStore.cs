@@ -54,13 +54,20 @@ public sealed class UserDataStore
     /// <summary>
     /// The store for a given asset folder: this store itself for the default folder (or when unavailable),
     /// otherwise a separate store in a single sub-folder, so a custom game never shares saves or high
-    /// scores with the default one.
+    /// scores with the default one. Never throws: a path that cannot be normalised gives an unavailable store.
     /// </summary>
     public UserDataStore ForAssets(string assetsDir, bool isDefault)
     {
         if (isDefault || Root is null) return this;
         var ignoreCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
-        return new UserDataStore(Path.Combine(Root, NamespaceName(assetsDir, ignoreCase)));
+        try
+        {
+            return new UserDataStore(Path.Combine(Root, NamespaceName(assetsDir, ignoreCase)));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException or IOException)
+        {
+            return new UserDataStore(); // an unusable folder name: no persistence, and never the default folder's store
+        }
     }
 
     /// <summary>
