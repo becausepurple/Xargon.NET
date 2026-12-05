@@ -132,6 +132,28 @@ if (args.Length > 0 && args[0] == "--sound")
     return DebugSound.Play(sId, sEp);
 }
 
+if (args.Length > 0)
+{
+    if (!LaunchArgs.TryParse(args, out var launch, out string launchError))
+    {
+        Console.WriteLine(launchError);
+        Console.WriteLine(LaunchArgs.Usage);
+        return 1;
+    }
+    if (launch.Help)
+    {
+        Console.WriteLine(LaunchArgs.Usage);
+        return 0;
+    }
+    if (!LaunchArgs.TryResolve(launch, XargonNET.Assets.AssetSet.FindAssetsDir, out _, out launchError))
+    {
+        // The plan is validated here so bad input fails now; Task 4 hands it to GameApp.
+        Console.WriteLine(launchError);
+        Console.WriteLine(LaunchArgs.Usage);
+        return 1;
+    }
+}
+
 using var app = new GameApp();
 if (!app.Init())
 {
