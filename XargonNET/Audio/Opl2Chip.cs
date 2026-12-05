@@ -33,7 +33,8 @@
     channel B/DAC detail). For an OPL2, which is mono, this class returns Opal's left output, so
     NextSample() == Opal's left channel bit for bit.
 
-    The output is at the chip's native rate (NativeRate); there is no resampling here.
+    NextSample() is at the chip's native rate (NativeRate); RenderMono48k() adds a separate linear-interpolation
+    resampler to 48 kHz (written from scratch, see the end of the class).
 */
 
 namespace XargonNET.Audio;
@@ -573,5 +574,58 @@ public sealed class Opl2Chip : IOplPort
 
         CloseSample();
         return Saturate(leftSum);
+    }
+
+    // ---- resampling to the 48 kHz output rate ----
+    //
+    // 49716 / 48000 = 4143 / 4000 (gcd 12): each output sample advances the read position by 4143/4000 of a native
+    // sample. The position is kept as the native sample pair (_resPrev, _resNext) plus a phase _resPhase in
+    // [0, 4000) counted in 1/4000ths of a native sample. Output = linear interpolation between the pair, in
+    // integers, rounded half up. The first output sample is exactly the chip's first native sample (phase 0, no
+    // lead-in); the first two native samples are generated on the first call. All of this state lives on the
+    // chip, so chunk sizes never change the output. Do not mix NextSample() calls with RenderMono48k() on one chip.
+
+    private const int OutputRate = 48000;
+    private const int RatioDivisor = 12;                                    // gcd(49716, 48000)
+    private const int PhaseUnits = OutputRate / RatioDivisor;               // 4000
+    private const int PhaseStep = NativeRate / RatioDivisor;                // 4143
+
+    private bool _resPrimed;
+    private int _resPrev, _resNext;
+    private int _resPhase;
+    private long _resAdvance;
+
+    /// <summary>Number of native samples the resampler has stepped past (the read position, in whole native samples).</summary>
+    internal long ResamplerAdvance => _resAdvance;
+
+    /// <summary>Fills <paramref name="mono"/> with mono samples at 48,000 Hz resampled from the native stream (linear interpolation, integer arithmetic only); returns the count. Seamless across calls.</summary>
+    public int RenderMono48k(Span<short> mono)
+    {
+        if (!_resPrimed)
+        {
+            _resPrev = NextSample();
+            _resNext = NextSample();
+            _resPrimed = true;
+        }
+
+        int prev = _resPrev, next = _resNext, phase = _resPhase;
+        for (int i = 0; i < mono.Length; i++)
+        {
+            // value = prev + (next - prev) * phase / 4000, rounded half up; |diff * phase| < 65536 * 4000 so int is enough.
+            // The offset of 65536 * 4000 keeps the dividend positive so that '/' is a floor division.
+            int scaled = (next - prev) * phase + PhaseUnits / 2 + 65536 * PhaseUnits;
+            mono[i] = (short)(prev + scaled / PhaseUnits - 65536);
+
+            phase += PhaseStep;
+            while (phase >= PhaseUnits)
+            {
+                phase -= PhaseUnits;
+                prev = next;
+                next = NextSample();
+                _resAdvance++;
+            }
+        }
+        _resPrev = prev; _resNext = next; _resPhase = phase;
+        return mono.Length;
     }
 }
