@@ -132,6 +132,7 @@ if (args.Length > 0 && args[0] == "--sound")
     return DebugSound.Play(sId, sEp);
 }
 
+LaunchPlan? plan = null;
 if (args.Length > 0)
 {
     if (!LaunchArgs.TryParse(args, out var launch, out string launchError))
@@ -145,16 +146,15 @@ if (args.Length > 0)
         Console.WriteLine(LaunchArgs.Usage);
         return 0;
     }
-    if (!LaunchArgs.TryResolve(launch, XargonNET.Assets.AssetSet.FindAssetsDir, out _, out launchError))
+    if (!LaunchArgs.TryResolve(launch, XargonNET.Assets.AssetSet.FindAssetsDir, out plan, out launchError))
     {
-        // The plan is validated here so bad input fails now; Task 4 hands it to GameApp.
         Console.WriteLine(launchError);
         Console.WriteLine(LaunchArgs.Usage);
         return 1;
     }
 }
 
-using var app = new GameApp();
+using var app = new GameApp(plan);
 if (!app.Init())
 {
     Console.WriteLine("Failed to initialize. Exiting.");
