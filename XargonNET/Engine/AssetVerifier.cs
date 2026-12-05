@@ -76,8 +76,9 @@ public static class AssetVerifier
     {
         var names = new List<string>();
         string suffix = $".XR{episode}";
-        foreach (var path in Directory.EnumerateFiles(dir, $"*{suffix}"))
+        foreach (var path in Directory.EnumerateFiles(dir))
         {
+            if (!path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
             string stem = Path.GetFileNameWithoutExtension(path).ToUpperInvariant();
             if (stem.StartsWith("BOARD_") || stem is "INTRO" or "MAP" or "STORY")
                 names.Add(stem);

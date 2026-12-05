@@ -32,14 +32,14 @@ public sealed class AssetSet
     public string PathFor(string baseName)
     {
         if (!BoardNames.IsPlain(baseName)) throw new ArgumentException("Not a plain board name.", nameof(baseName));
-        return Path.Combine(Dir, $"{baseName}.XR{Episode}");
+        return AssetFolder.Resolve(Dir, $"{baseName}.XR{Episode}");
     }
 
     public static AssetSet Mount(string dir, int episode)
     {
-        var gfx = ShapeFile.Load(Path.Combine(dir, $"GRAPHICS.XR{episode}"));
-        var info = InfoTable.Load(Path.Combine(dir, $"TILES.XR{episode}"));
-        var text = TextBank.Load(Path.Combine(dir, $"AUDIO.XR{episode}"));
+        var gfx = ShapeFile.Load(AssetFolder.Resolve(dir, $"GRAPHICS.XR{episode}"));
+        var info = InfoTable.Load(AssetFolder.Resolve(dir, $"TILES.XR{episode}"));
+        var text = TextBank.Load(AssetFolder.Resolve(dir, $"AUDIO.XR{episode}"));
         return new AssetSet(episode, dir, gfx, info, text);
     }
 
@@ -92,10 +92,10 @@ public sealed class AssetSet
             candidates.Add(Path.Combine(dir.FullName, "Assets"));
 
         foreach (var c in candidates)
-            if (File.Exists(Path.Combine(c, "GRAPHICS.XR1")))
+            if (AssetFolder.DetectEpisodes(c).Count > 0)
                 return c;
 
         throw new DirectoryNotFoundException(
-            "Could not locate the Assets directory (looked for GRAPHICS.XR1).");
+            "Could not locate the Assets directory (looked for GRAPHICS, TILES and MAP files).");
     }
 }

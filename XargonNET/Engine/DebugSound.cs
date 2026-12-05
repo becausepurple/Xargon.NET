@@ -31,7 +31,7 @@ public static class DebugSound
             Console.WriteLine($"Assets directory not found: {ex.Message}");
             return null;
         }
-        string path = Path.Combine(dir, $"AUDIO.XR{episode}");
+        string path = AssetFolder.Resolve(dir, $"AUDIO.XR{episode}");
         var bank = SampleBank.Load(path);
         if (bank.Count == 0)
         {

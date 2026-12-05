@@ -122,7 +122,7 @@ public sealed class GameApp : IDisposable
             return;
         }
         _soundEpisode = episode;
-        _sound = new SoundEngine(SampleBank.Load(Path.Combine(_assetsDir, $"AUDIO.XR{episode}")));
+        _sound = new SoundEngine(SampleBank.Load(AssetFolder.Resolve(_assetsDir, $"AUDIO.XR{episode}")));
         ApplyNoise();
         if (_audio is not null) _audio.Engine = _sound;
         else if (!_audioTried) { _audioTried = true; _audio = AudioOutput.TryOpen(_sound); }
