@@ -5,6 +5,13 @@ namespace XargonNET.Audio;
 /// writes. Melodic notes only; percussion channels are handled elsewhere (here they are ignored while rhythm
 /// mode is on and played as ordinary melodic channels while it is off). <see cref="Apply"/> allocates nothing,
 /// so it can run on the audio thread.
+/// <para>
+/// Deferred key-on: the OPL2 only restarts an envelope when it sees the key off for at least one output sample
+/// before the key on. A retrigger or a steal (a voice that is still keyed) therefore writes the key-off, the
+/// instrument and the frequency with key-on CLEAR and leaves the key-on pending. The driver must call
+/// <see cref="CommitPendingKeyOns"/> after at least one chip sample has been generated since those events
+/// were applied. A note on a free voice keys on immediately.
+/// </para>
 /// </summary>
 public sealed class CmfPlayer
 {
@@ -32,7 +39,10 @@ public sealed class CmfPlayer
     private readonly int[] _voiceNote = new int[Voices];
     private readonly long[] _voiceAge = new long[Voices];     // note-on sequence number; the smallest is the oldest
     private readonly int[] _voiceB0 = new int[Voices];        // last value written to 0xB0+voice, without the key-on bit
+    private readonly bool[] _pendingKeyOn = new bool[Voices]; // key-off done, key-on waiting for CommitPendingKeyOns
+    private readonly long[] _voiceReleased = new long[Voices]; // release sequence number; 0 = never used
     private long _clock;
+    private long _releaseClock;
 
     public CmfPlayer(IOplPort port, CmfSong song, bool retuneSoundingNotes = true)
     {
@@ -56,8 +66,9 @@ public sealed class CmfPlayer
     {
         _rhythm = false;
         for (int c = 0; c < Channels; c++) { _program[c] = -1; _fineOffset[c] = 0; _lastVoice[c] = -1; }
-        for (int v = 0; v < Voices; v++) { _sounding[v] = false; _voiceChannel[v] = -1; _voiceNote[v] = -1; _voiceAge[v] = 0; _voiceB0[v] = 0; }
+        for (int v = 0; v < Voices; v++) { _sounding[v] = false; _voiceChannel[v] = -1; _voiceNote[v] = -1; _voiceAge[v] = 0; _voiceB0[v] = 0; _pendingKeyOn[v] = false; _voiceReleased[v] = 0; }
         _clock = 0;
+        _releaseClock = 0;
     }
 
     /// <summary>Key off every sounding voice (keeping its frequency bits so the release tail has the right pitch)
@@ -67,6 +78,22 @@ public sealed class CmfPlayer
         for (int v = 0; v < Voices; v++)
             if (_sounding[v]) KeyOff(v);
         if (_rhythm) _port.WriteReg(0xBD, 0x20);
+    }
+
+    /// <summary>
+    /// Writes the deferred key-on of every voice that was retriggered or stolen since the last call (key-off, new
+    /// instrument and frequency were already written). Contract: call it once at least one chip sample has been
+    /// generated after the events were applied, so the chip has seen the key off; calling it earlier gives no
+    /// envelope restart. Writes nothing when nothing is pending.
+    /// </summary>
+    public void CommitPendingKeyOns()
+    {
+        for (int v = 0; v < Voices; v++)
+        {
+            if (!_pendingKeyOn[v]) continue;
+            _pendingKeyOn[v] = false;
+            _port.WriteReg(0xB0 + v, (byte)(_voiceB0[v] | 0x20));
+        }
     }
 
     public void Apply(in CmfEvent e)
@@ -131,7 +158,7 @@ public sealed class CmfPlayer
         for (int v = 0; v < Voices; v++)
         {
             if (!_sounding[v] || _voiceChannel[v] != ch) continue;
-            WriteFrequency(v, _voiceNote[v], offset128, keyOn: true);
+            WriteFrequency(v, _voiceNote[v], offset128, keyOn: !_pendingKeyOn[v]);
         }
     }
 
@@ -143,9 +170,10 @@ public sealed class CmfPlayer
         int voice = FindSoundingVoice(ch, note);
         if (voice < 0) voice = Allocate(ch);
 
-        // A voice that is still keyed (retrigger or steal) is keyed off first: the chip only restarts the
-        // envelope on a key-on transition, so without this the new note would continue the old envelope.
-        if (_sounding[voice]) KeyOff(voice);
+        // A voice that is still keyed (retrigger or steal) is keyed off and its key-on deferred until
+        // CommitPendingKeyOns: the chip only restarts the envelope after it has seen the key off for a sample.
+        bool defer = _sounding[voice];
+        if (defer && !_pendingKeyOn[voice]) KeyOff(voice);
 
         LoadInstrument(voice, ch, velocity);
         _sounding[voice] = true;
@@ -153,7 +181,8 @@ public sealed class CmfPlayer
         _voiceNote[voice] = note;
         _voiceAge[voice] = ++_clock;
         _lastVoice[ch] = voice;
-        WriteFrequency(voice, note, _fineOffset[ch], keyOn: true);
+        _pendingKeyOn[voice] = defer;
+        WriteFrequency(voice, note, _fineOffset[ch], keyOn: !defer);
     }
 
     private void NoteOff(int ch, int note)
@@ -171,14 +200,17 @@ public sealed class CmfPlayer
         return -1;
     }
 
-    // The channel's last voice if free, else the lowest free melodic voice, else the oldest sounding note.
+    // The channel's last voice if free, else the free melodic voice released longest ago (never-used voices
+    // first, lowest index on ties, so release tails are cut as late as possible), else the oldest sounding note.
     private int Allocate(int ch)
     {
         int n = MelodicVoices;
         int last = _lastVoice[ch];
         if ((uint)last < (uint)n && !_sounding[last]) return last;
+        int best = -1;
         for (int v = 0; v < n; v++)
-            if (!_sounding[v]) return v;
+            if (!_sounding[v] && (best < 0 || _voiceReleased[v] < _voiceReleased[best])) best = v;
+        if (best >= 0) return best;
         int oldest = 0;
         for (int v = 1; v < n; v++)
             if (_voiceAge[v] < _voiceAge[oldest]) oldest = v;
@@ -188,6 +220,8 @@ public sealed class CmfPlayer
     private void KeyOff(int voice)
     {
         _sounding[voice] = false;
+        _pendingKeyOn[voice] = false;
+        _voiceReleased[voice] = ++_releaseClock;
         _port.WriteReg(0xB0 + voice, (byte)_voiceB0[voice]);
     }
 

@@ -245,9 +245,16 @@ public class CmfPlayerTests
         p.Apply(On(0, 60));
         port.Clear();
         p.Apply(On(0, 60));
-        // key off first (so the chip restarts the envelope), then the full load and key on, all on voice 0
+        // key off first, then the full load and the frequency with key-on CLEAR; the key-on waits for the commit
         Assert.Equal((0xB0, 3 << 2 | 0x02), port.Writes[0]);
-        Assert.Equal((0xB0, 0x20 | 3 << 2 | 0x02), port.Writes[^1]);
+        Assert.Equal((0xB0, 3 << 2 | 0x02), port.Writes[^1]);
+        Assert.Equal(0xA0, port.Writes[^2].Reg);
+        Assert.DoesNotContain(port.Writes, w => w.Reg == 0xB0 && (w.Val & 0x20) != 0);
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Equal([(0xB0, 0x20 | 3 << 2 | 0x02)], port.Writes.ToArray());
+        p.Apply(On(0, 60)); // retrigger again for the checks below
+        p.CommitPendingKeyOns();
         Assert.DoesNotContain(port.Writes, w => w.Reg is >= 0xA1 and <= 0xA8 or >= 0xB1 and <= 0xB8);
         Assert.Contains((0x20, 0x21), port.Writes);
         // a single note-off now silences it: only one voice was used
@@ -284,10 +291,13 @@ public class CmfPlayerTests
         Assert.Equal(6, port.Writes.Where(w => w.Reg is >= 0xB0 and <= 0xB8 && (w.Val & 0x20) != 0).Select(w => w.Reg).Distinct().Count());
         port.Clear();
         p.Apply(On(3, 80));
-        // voice 0 held the oldest note (50): it is retaken, with a key off before the new load
+        // voice 0 held the oldest note (50): it is retaken, with a key off before the new load, key-on deferred
         Assert.Equal(0xB0, port.Writes[0].Reg);
         Assert.Equal(0, port.Writes[0].Val & 0x20);
         Assert.All(port.Writes.Where(w => w.Reg is >= 0xB0 and <= 0xB8), w => Assert.Equal(0xB0, w.Reg));
+        Assert.All(port.Writes, w => Assert.Equal(0, w.Reg == 0xB0 ? w.Val & 0x20 : 0));
+        port.Clear();
+        p.CommitPendingKeyOns();
         Assert.Equal(0x20, port.Writes[^1].Val & 0x20);
         // the stolen note's off is now stray; the thief's off works
         port.Clear();
@@ -530,5 +540,134 @@ public class CmfPlayerTests
         });
         for (int v = 0; v < 9; v++)
             Assert.Equal(0, port.Writes.LastOrDefault(w => w.Reg == 0xB0 + v).Val & 0x20);
+    }
+
+    [Fact]
+    public void StealWritesKeyOffInstrumentFrequencyThenKeyOnOnlyAfterCommit()
+    {
+        var (port, p) = Make();
+        p.Apply(Ctl(0, 103, 1));
+        for (int i = 0; i < 6; i++) p.Apply(On(0, 50 + i));
+        port.Clear();
+        p.Apply(On(1, 69)); // steals voice 0
+        Assert.Equal(0xB0, port.Writes[0].Reg); // the old note's key off first
+        Assert.Equal(0, port.Writes[0].Val & 0x20);
+        Assert.Equal(0x20, port.Writes[1].Reg); // instrument follows the key off
+        Assert.Equal((0xA0, 0x44), port.Writes[^2]);
+        Assert.Equal((0xB0, 4 << 2 | 0x02), port.Writes[^1]); // block 4 fnum 580, key-on clear
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Equal([(0xB0, 0x32)], port.Writes.ToArray());
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Empty(port.Writes);
+    }
+
+    [Fact]
+    public void NoteOffBeforeCommitCancelsThePendingKeyOn()
+    {
+        var (port, p) = Make();
+        p.Apply(On(0, 60));
+        p.Apply(On(0, 60)); // retrigger, pending
+        p.Apply(Off(0, 60));
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Empty(port.Writes);
+    }
+
+    [Fact]
+    public void ReleaseAllAndResetClearPendingKeyOns()
+    {
+        foreach (bool reset in new[] { false, true })
+        {
+            var (port, p) = Make();
+            p.Apply(On(0, 60));
+            p.Apply(On(0, 60));
+            if (reset) p.Reset(); else p.ReleaseAll();
+            port.Clear();
+            p.CommitPendingKeyOns();
+            Assert.Empty(port.Writes);
+        }
+    }
+
+    [Fact]
+    public void RetuneOfAPendingVoiceKeepsTheKeyOnPending()
+    {
+        var (port, p) = Make();
+        p.Apply(On(0, 69));
+        p.Apply(On(0, 69)); // pending
+        port.Clear();
+        p.Apply(Ctl(0, 104, 64));
+        Assert.Equal(2, port.Writes.Count);
+        Assert.Equal(0, port.Writes[1].Val & 0x20);
+        port.Clear();
+        p.CommitPendingKeyOns();
+        var (b, fn) = Expect(0.5);
+        Assert.Equal([(0xB0, 0x20 | b << 2 | fn >> 8)], port.Writes.ToArray());
+    }
+
+    [Fact]
+    public void NoteOnOnAFreeVoiceKeysOnImmediately()
+    {
+        var (port, p) = Make();
+        p.Apply(On(0, 60));
+        Assert.Equal(0x20, port.Writes[^1].Val & 0x20);
+        port.Clear();
+        p.CommitPendingKeyOns();
+        Assert.Empty(port.Writes);
+    }
+
+    [Fact]
+    public void FreeVoicePreferenceIsTheOneReleasedLongestAgo()
+    {
+        var (port, p) = Make();
+        // voices 0,1,2 used by three channels, released in the order 2, 0, 1; the playing channel (5) never used any
+        p.Apply(On(0, 60)); p.Apply(On(1, 61)); p.Apply(On(2, 62));
+        p.Apply(Off(2, 62)); p.Apply(Off(0, 60)); p.Apply(Off(1, 61));
+        port.Clear();
+        // never-used voices 3..8 are older than any released voice: voice 3 first
+        p.Apply(On(5, 70));
+        Assert.Contains(port.Writes, w => w.Reg == 0xB3);
+        for (int ch = 6; ch < 11; ch++) p.Apply(On(ch, 71 + ch)); // voices 4..8 fill up
+        port.Clear();
+        p.Apply(On(5, 90)); // channel 5's own voice (3) is busy: take the voice released longest ago = voice 2
+        Assert.Contains(port.Writes, w => w.Reg == 0xB2);
+        port.Clear();
+        p.Apply(On(5, 91)); // next: voice 0
+        Assert.Contains(port.Writes, w => w.Reg == 0xB0);
+    }
+
+    // An instrument that peaks at once and decays away within a second, so a missed restart is audible as silence.
+    private static readonly byte[] Pluck = [0x01, 0x01, 0x3F, 0x00, 0xFA, 0xFA, 0xF5, 0xF5, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0];
+
+    private static int Peak(Opl2Chip chip, int samples)
+    {
+        var buf = new short[samples];
+        chip.RenderMono48k(buf);
+        return buf.Max(x => Math.Abs((int)x));
+    }
+
+    private static (int First, int Second) RetriggerPeaks(bool commit)
+    {
+        var chip = new Opl2Chip();
+        var p = new CmfPlayer(chip, MakeSong(Pluck));
+        p.Reset();
+        p.Apply(On(0, 69));
+        int first = Peak(chip, 2000);
+        Peak(chip, 46000); // about one second in
+        p.Apply(On(0, 69)); // retrigger
+        Peak(chip, 8);       // the chip sees the key off for some samples
+        if (commit) p.CommitPendingKeyOns();
+        return (first, Peak(chip, 2000));
+    }
+
+    [Fact]
+    public void RetriggerRestartsTheEnvelopeOnTheRealChipOnlyAfterCommit()
+    {
+        var (first, second) = RetriggerPeaks(commit: true);
+        Assert.True(first > 500, $"first note peak {first}");
+        Assert.InRange(second, first * 0.7, first * 1.3);
+        var (_, silent) = RetriggerPeaks(commit: false);
+        Assert.True(silent < first * 0.7, $"no commit, peak {silent}");
     }
 }
