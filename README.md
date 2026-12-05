@@ -35,6 +35,26 @@ dotnet build XargonNET
 dotnet run --project XargonNET
 ```
 
+### Options
+
+| Option | Effect |
+|---|---|
+| `--assets <folder>` | Use the game files in `<folder>` instead of the `Assets` folder next to the program. The folder may hold any of the three episodes; if it holds only one, the episode selection screen is skipped. File names are matched case-insensitively. |
+| `--episode N` | Start episode N (1-3) and skip the selection screen; EXIT then quits. |
+| `--board NAME\|N` | Start a new game in that level. Needs an episode (`--episode`, or a folder with a single episode). `5` means `board_05`. Leaving the level returns to the map. |
+| `--help`, `-h` | Print the usage text. |
+
+```bash
+dotnet run --project XargonNET -- --episode 2 --board 5
+dotnet run --project XargonNET -- --assets "/home/me/xargon files" --episode 1
+```
+
+On Windows, quote paths with spaces the same way: `--assets "D:\Games\My Xargon"`.
+
+A non-default assets folder keeps its own saves and high scores, separate from the default folder's.
+
+Invalid arguments print an error, then the usage text, and exit with code 1.
+
 ### Controls
 
 | Key | Action |
