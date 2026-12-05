@@ -24,6 +24,8 @@ public sealed class GameApp : IDisposable
     private bool _running;
     private bool _quit;
 
+    private readonly LaunchPlan? _plan;     // what --assets/--episode/--board asked for (null: the plain start)
+    private string? _startBoard;            // one-shot: the board the next new game enters straight away
     private string _assetsDir = "";
     private int _episode;
     private AssetSet _assets = null!;
@@ -55,6 +57,8 @@ public sealed class GameApp : IDisposable
     private bool _audioTried;                   // open the device once; a failure keeps the game silent
     private readonly HotkeyState _hot = new();  // granny/noise/debug + the F7/Z streak (process-lifetime globals in the C)
 
+    public GameApp(LaunchPlan? plan = null) => _plan = plan;
+
     public bool Init()
     {
         if (!SDL.Init(SDL.InitFlags.Video))
@@ -81,7 +85,8 @@ public sealed class GameApp : IDisposable
         _inventory = new InventoryWindow(_screen, () => _shapes, () => _text, _presenter, _popups, _liveSound);
         // One process-wide per-user store and read-modify-write config holder: high scores and save-slot names share
         // config.xrE, so every writer goes through this HighScoreStore (a name can never clobber the scores).
-        var userStore = UserDataStore.Default();
+        var userStore = _plan is null ? UserDataStore.Default()
+            : UserDataStore.Default().ForAssets(_plan.AssetsDir, _plan.IsDefaultAssets);
         var configStore = new HighScoreStore(userStore);
         _highScores = new HighScoreWindow(_screen, () => _shapes, () => _text, _presenter, _popups, _nameInput,
             configStore, () => _episode);
@@ -94,8 +99,8 @@ public sealed class GameApp : IDisposable
 
         try
         {
-            _assetsDir = AssetSet.FindAssetsDir();
-            MountEpisode(1); // initial mount for the shell (fonts/palette)
+            _assetsDir = _plan?.AssetsDir ?? AssetSet.FindAssetsDir();
+            MountEpisode(LaunchFlow.InitialEpisode(_plan)); // initial mount for the shell (fonts/palette)
         }
         catch (Exception ex) { Console.WriteLine($"Asset load failed: {ex.Message}"); return false; }
         return true;
@@ -122,7 +127,7 @@ public sealed class GameApp : IDisposable
             return;
         }
         _soundEpisode = episode;
-        _sound = new SoundEngine(SampleBank.Load(Path.Combine(_assetsDir, $"AUDIO.XR{episode}")));
+        _sound = new SoundEngine(SampleBank.Load(AssetFolder.Resolve(_assetsDir, $"AUDIO.XR{episode}")));
         ApplyNoise();
         if (_audio is not null) _audio.Engine = _sound;
         else if (!_audioTried) { _audioTried = true; _audio = AudioOutput.TryOpen(_sound); }
@@ -137,12 +142,23 @@ public sealed class GameApp : IDisposable
     public void Run()
     {
         _running = true;
+        var start = LaunchFlow.Decide(_plan);
+        if (start == StartAction.StartInBoard && _running && !_quit)
+        {
+            _startBoard = _plan!.Board; // consumed by the new game, so a later PLAY NEW GAME is a plain one
+            RunAdventure();
+            _startBoard = null;
+        }
         while (_running && !_quit)
         {
-            int ep = RunEpisodeSelect();
-            if (ep <= 0) break;
-            if (ep != _episode) MountEpisode(ep);
+            if (start == StartAction.ShowEpisodeSelect)
+            {
+                int ep = RunEpisodeSelect();
+                if (ep <= 0) break;
+                if (ep != _episode) MountEpisode(ep);
+            }
             RunMainMenu();
+            if (LaunchFlow.ExitQuits(_plan)) break; // a fixed episode has no selection screen to go back to
         }
     }
 
@@ -298,7 +314,11 @@ public sealed class GameApp : IDisposable
         _session = new LevelSession(name => _assets.LoadBoard(name.ToUpperInvariant()),
             _shapes, _assets.Info, _screen, _gameVp, _pl, _text, _episode)
         { Popups = _popups, Sound = _sound, Hints = _hints };
-        AdoptWorld(loaded is null ? _session.Load("MAP") : _session.LoadSaved(loaded, loaded.Player));
+        string? startBoard = _startBoard;
+        _startBoard = null; // one-shot
+        AdoptWorld(loaded is not null ? _session.LoadSaved(loaded, loaded.Player)
+            : startBoard is not null ? LaunchFlow.PrepareBoardStart(_session, _pl, startBoard) // map world, level entry pending
+            : _session.Load("MAP"));
         if (loaded is not null) DrawLevel(); // drawboard() before fadein: the screen still holds the menu frame
         FadeIn();
 
@@ -585,7 +605,8 @@ public sealed class GameApp : IDisposable
 
     private int RunEpisodeSelect()
     {
-        int sel = _episode >= 1 && _episode <= 3 ? _episode : 1;
+        IReadOnlyList<int> available = _plan?.Episodes ?? new[] { 1, 2, 3 };
+        int sel = available.Contains(_episode) ? _episode : available[0];
         MountEpisode(sel == _episode ? _episode : sel); // ensure fonts/palette loaded
         DrawEpisodeSelect(sel);
         FadeIn();
@@ -600,11 +621,15 @@ public sealed class GameApp : IDisposable
                 switch (e.Key.Key)
                 {
                     case SDL.Keycode.Escape: _quit = true; return 0;
-                    case SDL.Keycode.Up: sel = sel > 1 ? sel - 1 : 3; redraw = true; break;
-                    case SDL.Keycode.Down: sel = sel < 3 ? sel + 1 : 1; redraw = true; break;
-                    case SDL.Keycode.Alpha1: sel = 1; redraw = true; break;
-                    case SDL.Keycode.Alpha2: sel = 2; redraw = true; break;
-                    case SDL.Keycode.Alpha3: sel = 3; redraw = true; break;
+                    case SDL.Keycode.Up: sel = LaunchFlow.NextEpisode(available, sel, -1); redraw = true; break;
+                    case SDL.Keycode.Down: sel = LaunchFlow.NextEpisode(available, sel, +1); redraw = true; break;
+                    case SDL.Keycode.Alpha1 or SDL.Keycode.Alpha2 or SDL.Keycode.Alpha3:
+                        if (LaunchFlow.EpisodeFromDigit(available, (int)(e.Key.Key - SDL.Keycode.Alpha0)) is { } digit)
+                        {
+                            sel = digit;
+                            redraw = true;
+                        }
+                        break;
                     case SDL.Keycode.Return:
                     case SDL.Keycode.Space:
                         FadeOut();
@@ -618,7 +643,7 @@ public sealed class GameApp : IDisposable
         return 0;
     }
 
-    private void DrawEpisodeSelect(int sel) => EpisodeSelectScreen.Draw(_screen, _text, sel);
+    private void DrawEpisodeSelect(int sel) => EpisodeSelectScreen.Draw(_screen, _text, sel, _plan?.Episodes ?? new[] { 1, 2, 3 });
 
     // ---- Story / credits page viewer (pageview) ---------------------------------------------
 

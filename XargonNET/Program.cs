@@ -132,12 +132,43 @@ if (args.Length > 0 && args[0] == "--sound")
     return DebugSound.Play(sId, sEp);
 }
 
-using var app = new GameApp();
-if (!app.Init())
+LaunchPlan? plan = null;
+if (args.Length > 0)
 {
-    Console.WriteLine("Failed to initialize. Exiting.");
-    return 1;
+    if (!LaunchArgs.TryParse(args, out var launch, out string launchError))
+    {
+        Console.WriteLine(launchError);
+        Console.WriteLine(LaunchArgs.Usage);
+        return 1;
+    }
+    if (launch.Help)
+    {
+        Console.WriteLine(LaunchArgs.Usage);
+        return 0;
+    }
+    if (!LaunchArgs.TryResolve(launch, XargonNET.Assets.AssetSet.FindAssetsDir, out plan, out launchError))
+    {
+        Console.WriteLine(launchError);
+        Console.WriteLine(LaunchArgs.Usage);
+        return 1;
+    }
 }
 
-app.Run();
-return 0;
+using var app = new GameApp(plan);
+try
+{
+    if (!app.Init())
+    {
+        Console.WriteLine("Failed to initialize. Exiting.");
+        return 1;
+    }
+
+    app.Run();
+    return 0;
+}
+catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+{
+    // e.g. a fan folder that passed detection but lacks INTRO/STORY/board files
+    Console.WriteLine($"Game file problem: {ex.Message}");
+    return 1;
+}

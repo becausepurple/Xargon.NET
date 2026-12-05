@@ -676,7 +676,7 @@ public static class DebugDump
         var screen = new VgaScreen();
         set.LoadPalette(screen);
         var text = new Ui.TextRenderer(new ShapeManager(set.Graphics));
-        Ui.EpisodeSelectScreen.Draw(screen, text, sel);
+        Ui.EpisodeSelectScreen.Draw(screen, text, sel, new[] { 1, 2, 3 });
         string outPath = Path.Combine(Directory.GetCurrentDirectory(), "menu.png");
         PngWriter.SaveScreen(outPath, screen);
         Console.WriteLine($"wrote {outPath}");

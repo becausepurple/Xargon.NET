@@ -21,6 +21,31 @@ public class MenuTests
         return (screen, shapes, new TextRenderer(shapes));
     }
 
+    [Fact]
+    public void EpisodeSelectDefaultShowsAllThreeAndUnavailableRowIsAbsent()
+    {
+        var (all, _, text) = Fixture();
+        EpisodeSelectScreen.Draw(all, text, 1, new[] { 1, 2, 3 });
+        var (two, _, text2) = Fixture();
+        EpisodeSelectScreen.Draw(two, text2, 1, new[] { 1, 3 });
+        var (blank, _, text3) = Fixture();
+        EpisodeSelectScreen.Draw(blank, text3, 1, Array.Empty<int>());
+
+        const int W = VgaScreen.Width;
+        bool RowDiffers(VgaScreen a, VgaScreen b, int ep)
+        {
+            for (int y = 80 + (ep - 1) * 20; y < 80 + ep * 20; y++)
+                for (int x = 0; x < W; x++)
+                    if (a.Pixels[y * W + x] != b.Pixels[y * W + x]) return true;
+            return false;
+        }
+        Assert.True(RowDiffers(all, blank, 2));   // the default draws episode 2
+        Assert.False(RowDiffers(two, blank, 2));  // unavailable: nothing drawn in its rows
+        Assert.False(RowDiffers(all, two, 1));    // the others keep their places
+        Assert.False(RowDiffers(all, two, 3));
+        Assert.True(RowDiffers(all, two, 2));
+    }
+
     private static int CrCount(string s) => s.Count(c => c == '\r');
 
     [Fact]
