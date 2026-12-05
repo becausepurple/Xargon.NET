@@ -129,9 +129,9 @@ public class AudioMixerTests
     {
         var m = new AudioMixer(new Constant(0)) { Music = new Constant(1) };
         var buf = new short[2048];
-        Assert.Equal(0, m.ScratchLength);
-        m.Render(buf.AsSpan(0, 2048));
+        Assert.Equal(2048, m.ScratchLength); // presized on the constructing thread
         var first = m.Scratch;
+        m.Render(buf.AsSpan(0, 2048));
         Assert.Equal(2048, first.Length);
         m.Render(buf.AsSpan(0, 2048));
         m.Render(buf.AsSpan(0, 1024));
@@ -172,5 +172,39 @@ public class AudioMixerTests
         m.Render(buf);
         Assert.All(buf, v => Assert.Equal(100, v));
         Assert.Null(m.Music);
+    }
+
+    [Fact]
+    public void FaultingMusicSetsMusicFaultedAndAssigningClearsIt()
+    {
+        var m = new AudioMixer(new Constant(100)) { Music = new Throwing() };
+        Assert.False(m.MusicFaulted);
+        var buf = new short[16];
+        m.Render(buf);
+        Assert.True(m.MusicFaulted);
+        Assert.Null(m.Music);
+        Assert.All(buf, v => Assert.Equal(100, v)); // effects intact in the faulting render
+        m.Music = new Constant(1000);
+        Assert.False(m.MusicFaulted);
+        m.Render(buf);
+        Assert.False(m.MusicFaulted);
+        Assert.All(buf, v => Assert.Equal(600, v));
+    }
+
+    [Fact]
+    public void FirstMusicRenderDoesNotAllocate()
+    {
+        var m = new AudioMixer(new Constant(100)) { Music = new Constant(1000) };
+        var buf = new short[2048];
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        m.Render(buf);
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(0, after - before);
+        Assert.All(buf, v => Assert.Equal(600, v));
+
+        var big = new short[6000]; // growth path still works
+        m.Render(big);
+        Assert.All(big, v => Assert.Equal(600, v));
+        Assert.True(m.ScratchLength >= 6000);
     }
 }

@@ -14,6 +14,7 @@ public sealed record OpParams(
     public static readonly OpParams Mute = new(Ar: 0, Tl: 63);
 }
 
+// Test tooling: replays register scripts through the original C for the bit-exact comparison; public (internal causes CS0050).
 /// <summary>A register script: writes interleaved with runs of samples. Public so the scratch tooling
 /// that compares the port against the C original can reflect over <see cref="All"/>.</summary>
 public sealed class Opl2Script

@@ -44,6 +44,10 @@ public sealed class CmfPlayer
     private long _clock;
     private long _releaseClock;
 
+    // Register 0xBD bit 7 is the AM (tremolo) depth and bit 6 the vibrato depth; they are OR'ed into every 0xBD write.
+    // Whether the original CMF driver sets them is a question for the listening test: tune by ear (0 = both shallow).
+    private const int DepthBits = 0;
+
     // Rhythm mode drums, indexed by channel - 11 (bass, snare, tom, cymbal, hi-hat). Drum d owns BD bit 4 - d.
     private int _bd;                                          // drum key bits of register 0xBD (bits 4..0), without bit 5
     private int _pendingBd;                                   // drum bits waiting for CommitPendingKeyOns
@@ -68,7 +72,7 @@ public sealed class CmfPlayer
     public void Reset()
     {
         _port.WriteReg(0x01, 0x20);
-        _port.WriteReg(0xBD, 0x00);
+        _port.WriteReg(0xBD, DepthBits);
         for (int v = 0; v < Voices; v++) _port.WriteReg(0xB0 + v, 0x00);
         ForgetState();
     }
@@ -107,7 +111,7 @@ public sealed class CmfPlayer
             _bd = 0;
             _pendingBd = 0;
             for (int d = 0; d < 5; d++) _drumNote[d] = -1;
-            _port.WriteReg(0xBD, 0x20);
+            _port.WriteReg(0xBD, (byte)(0x20 | DepthBits));
         }
     }
 
@@ -129,7 +133,7 @@ public sealed class CmfPlayer
         {
             _bd |= _pendingBd;
             _pendingBd = 0;
-            _port.WriteReg(0xBD, (byte)(0x20 | _bd));
+            _port.WriteReg(0xBD, (byte)(0x20 | DepthBits | _bd));
         }
     }
 
@@ -184,7 +188,7 @@ public sealed class CmfPlayer
         _bd = 0;
         _pendingBd = 0;
         for (int d = 0; d < 5; d++) _drumNote[d] = -1;
-        _port.WriteReg(0xBD, (byte)(on ? 0x20 : 0x00));
+        _port.WriteReg(0xBD, (byte)((on ? 0x20 : 0x00) | DepthBits));
         if (on)
         {
             // voices 6-8 now belong to the drums: stop any melodic note held there
@@ -207,7 +211,7 @@ public sealed class CmfPlayer
             // retrigger: key the drum off now, key it on again at CommitPendingKeyOns (after >= 1 chip sample)
             _bd &= ~bit;
             _pendingBd |= bit;
-            _port.WriteReg(0xBD, (byte)(0x20 | _bd));
+            _port.WriteReg(0xBD, (byte)(0x20 | DepthBits | _bd));
         }
         LoadDrumInstrument(d, ch, velocity);
         // Pitch of the shared voice (last note wins), key-on bit of 0xB0+voice kept CLEAR: in rhythm mode the drum
@@ -219,7 +223,7 @@ public sealed class CmfPlayer
         if (setNow)
         {
             _bd |= bit;
-            _port.WriteReg(0xBD, (byte)(0x20 | _bd));
+            _port.WriteReg(0xBD, (byte)(0x20 | DepthBits | _bd));
         }
     }
 
@@ -231,7 +235,7 @@ public sealed class CmfPlayer
         _pendingBd &= ~bit;
         if ((_bd & bit) == 0) return;
         _bd &= ~bit;
-        _port.WriteReg(0xBD, (byte)(0x20 | _bd));
+        _port.WriteReg(0xBD, (byte)(0x20 | DepthBits | _bd));
     }
 
     /// <summary>

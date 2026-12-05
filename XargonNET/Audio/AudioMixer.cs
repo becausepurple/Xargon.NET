@@ -13,9 +13,23 @@ public sealed class AudioMixer : IAudioSource
 
     private IAudioSource _effects;
     private IAudioSource? _music;
-    private short[] _scratch = [];
+    private short[] _scratch;
+    private volatile bool _musicFaulted;
 
-    public AudioMixer(IAudioSource effects) => _effects = effects;
+    /// <param name="effects">The effects source.</param>
+    /// <param name="scratchValues">Initial size of the music scratch buffer in shorts (default 2048 = 1024 frames, the
+    /// chunk the <see cref="AudioOutput"/> callback uses), so the first music render does not allocate on the audio thread.</param>
+    public AudioMixer(IAudioSource effects, int scratchValues = DefaultScratchValues)
+    {
+        _effects = effects;
+        _scratch = new short[Math.Max(0, scratchValues)];
+    }
+
+    /// <summary>Default scratch size in shorts (1024 stereo frames).</summary>
+    public const int DefaultScratchValues = 2048;
+
+    /// <summary>True when the music source threw during Render and was dropped; cleared whenever <see cref="Music"/> is assigned.</summary>
+    public bool MusicFaulted => _musicFaulted;
 
     public IAudioSource Effects
     {
@@ -26,7 +40,11 @@ public sealed class AudioMixer : IAudioSource
     public IAudioSource? Music
     {
         get => Volatile.Read(ref _music);
-        set => Volatile.Write(ref _music, value);
+        set
+        {
+            _musicFaulted = false;
+            Volatile.Write(ref _music, value);
+        }
     }
 
     /// <summary>Length of the scratch buffer (grows only when a larger span than ever seen arrives).</summary>
@@ -53,7 +71,7 @@ public sealed class AudioMixer : IAudioSource
         catch
         {
             // A faulty music source is dropped; the effects keep playing.
-            Interlocked.CompareExchange(ref _music, null, music);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _music, null, music), music)) _musicFaulted = true;
             return frames;
         }
         int samples = musicFrames * 2;

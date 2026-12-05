@@ -48,7 +48,7 @@ public sealed class MusicSource : IAudioSource
     private bool _ended;          // non-looping song reached its end tick
     private long _tailEnd;
     private volatile bool _finished;
-    private bool _stopped;
+    private volatile bool _stopped;
 
     public MusicSource(CmfSong song, bool loop = true)
     {
@@ -66,6 +66,15 @@ public sealed class MusicSource : IAudioSource
 
     /// <summary>True once a non-looping song reached its end tick and its release tail was rendered.</summary>
     public bool Finished => _finished;
+
+    /// <summary>The song this source plays.</summary>
+    public CmfSong Song => _song;
+
+    /// <summary>True after <see cref="Stop"/> until <see cref="Restart"/>.</summary>
+    public bool IsStopped => _stopped;
+
+    /// <summary>Not stopped and not finished (a looping source is playing until stopped).</summary>
+    public bool IsPlaying => !_stopped && !_finished;
 
     // ---- test hooks ----
 

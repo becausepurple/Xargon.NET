@@ -486,4 +486,30 @@ public class MusicSourceTests
         s.Restart();
         Assert.True(Peak(RenderAll(s, 48000, 4096), 0, 48000) > 500); // still plays after the storm
     }
+
+    [Fact]
+    public void SongIsStoppedAndIsPlayingTrackTheLifecycle()
+    {
+        var song = Synth(10, [On(0, 0, 60)]);
+        var loop = new MusicSource(song);
+        Assert.Same(song, loop.Song);
+        Assert.False(loop.IsStopped);
+        Assert.True(loop.IsPlaying);
+        RenderAll(loop, 120000, 4096);
+        Assert.False(loop.Finished);
+        Assert.True(loop.IsPlaying);
+        loop.Stop();
+        Assert.True(loop.IsStopped);
+        Assert.False(loop.IsPlaying);
+        loop.Restart();
+        Assert.False(loop.IsStopped);
+        Assert.True(loop.IsPlaying);
+
+        var once = new MusicSource(song, loop: false);
+        Assert.True(once.IsPlaying);
+        RenderAll(once, 5000 + 96000 + 10, 4096);
+        Assert.True(once.Finished);
+        Assert.False(once.IsPlaying);
+        Assert.False(once.IsStopped);
+    }
 }

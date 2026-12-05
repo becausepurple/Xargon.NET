@@ -18,12 +18,8 @@ public static class DebugMusic
     private const int TailMs = 300, SafetyMs = 10000, RenderBlock = 4096, MaxSeconds = 3600;
     private const long MaxRenderValues = 24L * 60 * SoundEngine.OutputRate * 2; // 24 minutes of interleaved stereo
 
-    /// <summary>The song file for a plain NAME: SONG_NAME.XRep, else SONG_NAME.XR0; null if neither exists or NAME is not plain.</summary>
-    public static string? SongPath(string dir, string name, int episode)
-    {
-        if (!BoardNames.IsPlain(name)) return null;
-        return AssetFolder.FindFile(dir, $"SONG_{name}.XR{episode}") ?? AssetFolder.FindFile(dir, $"SONG_{name}.XR0");
-    }
+    /// <summary>The song file for a plain NAME (see <see cref="SongLibrary.FindPath"/>).</summary>
+    public static string? SongPath(string dir, string name, int episode) => SongLibrary.FindPath(dir, name, episode);
 
     private static CmfSong? LoadSong(string name, int episode, Func<string>? findAssetsDir)
     {
@@ -44,7 +40,7 @@ public static class DebugMusic
             Console.WriteLine($"Assets directory not found: {ex.Message}");
             return null;
         }
-        string? path = SongPath(dir, name, episode);
+        string? path = SongLibrary.FindPath(dir, name, episode);
         if (path is null)
         {
             Console.WriteLine($"Song {name} not found (looked for SONG_{name}.XR{episode} and SONG_{name}.XR0 in {dir}).");
