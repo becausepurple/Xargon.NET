@@ -62,7 +62,7 @@ public static class DebugSound
             Console.WriteLine($"Sound {id} is empty in AUDIO.XR{episode}.");
             return 1;
         }
-        var engine = new SoundEngine(bank) { Noise = false };
+        var engine = new SoundEngine(bank);
         using var output = AudioOutput.TryOpen(engine);
         if (output is null)
         {
@@ -70,11 +70,22 @@ public static class DebugSound
             return 1;
         }
         Console.WriteLine($"Playing {id} ({NameOf(id)}), {pcm.Length} bytes, episode {episode}");
-        engine.Play(1, id);
+        if (!Start(engine, id))
+        {
+            Console.WriteLine($"Sound {id} did not start.");
+            return 1;
+        }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (engine.IsPlaying && sw.ElapsedMilliseconds < TimeoutMs) Thread.Sleep(10);
         Thread.Sleep(TailMs);
         return 0;
+    }
+
+    /// <summary>Queues the sample (priority 1) and reports whether the engine is now playing it.</summary>
+    public static bool Start(SoundEngine engine, int id)
+    {
+        engine.Play(1, id);
+        return engine.IsPlaying;
     }
 
     /// <summary>Parses the optional episode argument (default 1); false on non-numeric input.</summary>

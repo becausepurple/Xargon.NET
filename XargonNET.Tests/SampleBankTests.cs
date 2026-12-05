@@ -118,4 +118,19 @@ public class DebugSoundTests
         Assert.Equal(0, b.StoredRate(0));
         Assert.Equal(0, b.StoredRate(50));
     }
+
+    [Fact]
+    public void StartBeginsPlaybackAndRenderingDrainsIt()
+    {
+        var b = SampleBank.Load(Path.Combine(AssetSet.FindAssetsDir(), "AUDIO.XR1"));
+        Assert.True(b.TryGet(13, out var pcm));
+        var engine = new SoundEngine(b);
+        Assert.True(XargonNET.Engine.DebugSound.Start(engine, 13));
+        int frames = (int)((long)pcm.Length * SoundEngine.OutputRate / SoundEngine.SampleRate);
+        var buf = new short[2 * (frames - 1)];
+        engine.Render(buf);
+        Assert.True(engine.IsPlaying);
+        engine.Render(new short[8]);
+        Assert.False(engine.IsPlaying);
+    }
 }
