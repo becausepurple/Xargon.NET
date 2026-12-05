@@ -34,6 +34,7 @@ public sealed class MusicSource : IAudioSource
     private readonly bool _loop;
     private readonly long _den;          // Tempo * TicksPerQuarter
     private readonly long _loopLength;   // song length in output samples, at least 1
+    private readonly bool _unplayable;   // ticks beyond what the exact arithmetic can take (hostile song): silent and finished
     private readonly short[] _mono = new short[BlockSamples];
     private readonly object _lock = new();
 
@@ -55,7 +56,11 @@ public sealed class MusicSource : IAudioSource
         _loop = loop;
         // A tempo of 0 is not playable; 120 is the CMF default tempo.
         _den = (long)(song.Tempo > 0 ? song.Tempo : 120) * Math.Max(1, song.TicksPerQuarter);
-        _loopLength = Math.Max(1, EndSample(song.EndTick));
+        // CmfSong.TryParse rejects songs longer than 24 hours, but a CmfSong built some other way might not be
+        // bounded: beyond the limit the sample arithmetic could overflow, so such a song plays as silence.
+        long max = CmfSong.MaxTickFor(song.Tempo, song.TicksPerQuarter);
+        _unplayable = song.EndTick < 0 || song.EndTick > max || song.Events.Any(e => e.Tick < 0 || e.Tick > max);
+        _loopLength = _unplayable ? 1 : Math.Max(1, EndSample(song.EndTick));
         StartOver();
     }
 
@@ -84,7 +89,9 @@ public sealed class MusicSource : IAudioSource
 
     // ---- control ----
 
-    /// <summary>Starts the song again from its first event on a fresh chip (so the output is identical to a first play).</summary>
+    /// <summary>Starts the song again from its first event on a fresh chip (so the output is identical to a first play).
+    /// It ALLOCATES a new <see cref="Opl2Chip"/> and <see cref="CmfPlayer"/>, so it must not be called from the audio
+    /// thread (call it from the game thread; it waits for the lock only while a Render call is running).</summary>
     public void Restart()
     {
         lock (_lock) StartOver();
@@ -114,10 +121,16 @@ public sealed class MusicSource : IAudioSource
         _ended = false;
         _tailEnd = 0;
         _stopped = false;
-        _finished = false;
+        _finished = _unplayable;
         _eventIndex = 0;
-        _eventTime = _song.Events.Count > 0 ? TimeOf(_song.Events[0].Tick) : long.MaxValue;
+        _eventTime = _song.Events.Count > 0 && !_unplayable ? TimeOfEvent(_song.Events[0].Tick) : long.MaxValue;
     }
+
+    // Time of an event in the current loop. The events of a restarted loop (the loop-point Reset keyed every voice
+    // off and cleared the drum bits) wait one sample, so the chip sees the key off before a note or drum struck
+    // again at tick 0 keys on: they are applied at origin + 1 instead of at the origin. Later events and the loop
+    // length itself keep their exact times.
+    private long TimeOfEvent(long tick) => Math.Max(TimeOf(tick), _loopCount > 0 ? _origin + 1 : 0);
 
     // ---- rendering ----
 
@@ -159,7 +172,7 @@ public sealed class MusicSource : IAudioSource
             {
                 _player.Apply(events[_eventIndex]);
                 _eventIndex++;
-                _eventTime = _eventIndex < events.Count ? TimeOf(events[_eventIndex].Tick) : long.MaxValue;
+                _eventTime = _eventIndex < events.Count ? TimeOfEvent(events[_eventIndex].Tick) : long.MaxValue;
             }
             if (_ended || _cur < _origin + _loopLength) return;
             if (!_loop)
@@ -175,7 +188,7 @@ public sealed class MusicSource : IAudioSource
             _loopCount++;
             _origin += _loopLength;
             _eventIndex = 0;
-            _eventTime = events.Count > 0 ? TimeOf(events[0].Tick) : long.MaxValue;
+            _eventTime = events.Count > 0 ? TimeOfEvent(events[0].Tick) : long.MaxValue;
         }
     }
 

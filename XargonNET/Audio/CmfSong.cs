@@ -16,13 +16,18 @@ public sealed class CmfSong
     public IReadOnlyList<byte[]> Instruments { get; private init; } = [];
     public IReadOnlyList<CmfEvent> Events { get; private init; } = [];
 
+    /// <summary>The last tick a playable song may use: 24 hours at the tempo (1440 * tempo * ticks per quarter; a tempo of 0 counts as 120).
+    /// Beyond it the exact sample-time arithmetic of <see cref="MusicSource"/> could overflow.</summary>
+    internal static long MaxTickFor(int tempo, int ticksPerQuarter) =>
+        1440L * (tempo > 0 ? tempo : 120) * Math.Max(1, ticksPerQuarter);
+
     /// <summary>A copy of this song with another event list (tests use it to mute channels).</summary>
-    internal CmfSong WithEvents(IReadOnlyList<CmfEvent> events) => new()
+    internal CmfSong WithEvents(IReadOnlyList<CmfEvent> events, long? endTick = null) => new()
     {
         TicksPerQuarter = TicksPerQuarter,
         Tempo = Tempo,
         TicksPerSecond = TicksPerSecond,
-        EndTick = EndTick,
+        EndTick = endTick ?? EndTick,
         Instruments = Instruments,
         Events = events,
     };
@@ -75,6 +80,7 @@ public sealed class CmfSong
         long endTick = ReadEvents(data, musicOffset, events);
         if (events.Count == 0) { error = "no events in the music block"; return false; }
         if (endTick < 0) endTick = events[^1].Tick;
+        if (endTick > MaxTickFor(tempo, ticksPerQuarter)) { error = "song longer than 24 hours at its own tempo"; return false; }
 
         song = new CmfSong
         {

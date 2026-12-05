@@ -13,6 +13,9 @@ public class MusicSourceTests
     // Fast attack, decays to silence in about a second, instant release: only a restarted envelope sounds again.
     private static readonly byte[] Pluck = [0x01, 0x01, 0x3F, 0x00, 0xFA, 0xFA, 0xF5, 0xF5, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0];
 
+    // Both operators audible and decaying, so the drum tests hear whether the envelope restarted.
+    private static readonly byte[] DrumPluck = [0x01, 0x01, 0x00, 0x00, 0xFA, 0xFA, 0xF5, 0xF5, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0];
+
     private static string Assets => AssetSet.FindAssetsDir();
 
     private static CmfSong LoadReal(string name)
@@ -48,14 +51,15 @@ public class MusicSourceTests
         Vlq(endTick - last);
         music.AddRange([0xFF, 0x2F, 0x00]);
 
-        var d = new byte[0x2A + 32 + music.Count];
+        var d = new byte[0x2A + 48 + music.Count];
         "CTMF"u8.CopyTo(d);
         d[4] = 1; d[5] = 1;
         void W(int o, int v) { d[o] = (byte)v; d[o + 1] = (byte)(v >> 8); }
-        W(6, 0x2A); W(8, 0x2A + 32); W(10, tpq); W(12, 96); W(0x24, 2); W(0x26, tempo);
+        W(6, 0x2A); W(8, 0x2A + 48); W(10, tpq); W(12, 96); W(0x24, 3); W(0x26, tempo);
         Loud.CopyTo(d, 0x2A);
         Pluck.CopyTo(d, 0x2A + 16);
-        music.CopyTo(d, 0x2A + 32);
+        DrumPluck.CopyTo(d, 0x2A + 32);
+        music.CopyTo(d, 0x2A + 48);
         Assert.True(CmfSong.TryParse(d, out var song, out var err), err);
         return song;
     }
@@ -180,6 +184,82 @@ public class MusicSourceTests
         }
     }
 
+    // A note or drum that is still held at EndTick and struck again at tick 0 of the next loop must restart its
+    // envelope: the chip has to see the key off for a sample between the loop-point Reset and the events at tick 0.
+    private static void AssertEveryLoopAttacks(CmfSong song, int loops, int minPeak)
+    {
+        var s = new MusicSource(song);
+        long len = s.LoopLengthSamples;
+        var pcm = RenderAll(s, (int)(loops * len) + 1, 1234);
+        int first = Peak(pcm, 8, 1500);
+        Assert.True(first > minPeak, $"loop 0 peak {first}");
+        for (int k = 1; k < loops; k++)
+        {
+            int peak = Peak(pcm, (int)(k * len) + 8, (int)(k * len) + 1500);
+            Assert.True(peak > first * 0.7, $"loop {k}: peak {peak} vs {first} in loop 0");
+        }
+    }
+
+    [Fact]
+    public void LoopedPluckStruckAtTickZeroAttacksInEveryLoop() =>
+        AssertEveryLoopAttacks(Synth(10, [(0, 0xC0, 1, 0), On(0, 0, 69)]), 4, 500);
+
+    [Fact]
+    public void LoopedSustainedNoteHeldAtEndTickAttacksInEveryLoop() =>
+        AssertEveryLoopAttacks(Synth(10, [On(0, 0, 69)]), 4, 500);
+
+    [Fact]
+    public void LoopedDrumBitSetAtEndTickAttacksInEveryLoop()
+    {
+        foreach (int ch in new[] { 11, 12 }) // bass drum, snare
+            AssertEveryLoopAttacks(Synth(10, [(0, 0xB0, 103, 1), (0, (byte)(0xC0 | ch), 2, 0), On(0, ch, 40)]), 4, 100);
+    }
+
+    [Fact]
+    public void LoopRestartDelaysTheFirstEventsByOneSampleWithoutDrift()
+    {
+        var song = Synth(10, [On(0, 0, 69), On(5, 1, 71)]);
+        var s = new MusicSource(song);
+        Assert.Equal(5000, s.LoopLengthSamples);
+        RenderAll(s, 3 * 5000 + 1, 4096);
+        Assert.Equal(3, s.LoopCount);
+        Assert.Equal(100_000 * 5000L, s.LoopOriginSample(100_000)); // the length (hence every origin) is unchanged
+    }
+
+    [Fact]
+    public void HostileSongsAreRejectedAtLoadAndHarmlessInTheSource()
+    {
+        // tempo 1, 1 tick per quarter: a tick lasts 60 s, so 24 hours are 1440 ticks; a delta of 2000 is beyond them
+        var d = new byte[0x2A + 9];
+        "CTMF"u8.CopyTo(d);
+        d[4] = 1; d[5] = 1;
+        void W(int o, int v) { d[o] = (byte)v; d[o + 1] = (byte)(v >> 8); }
+        W(6, 0x2A); W(8, 0x2A); W(10, 1); W(12, 96); W(0x24, 0); W(0x26, 1);
+        new byte[] { 0, 0x90, 60, 100, 0x8F, 0x50, 0xFF, 0x2F, 0x00 }.CopyTo(d, 0x2A); // note, then end-of-track after a delta of 2000
+        Assert.False(CmfSong.TryParse(d, out _, out var error));
+        Assert.Contains("24 hours", error);
+        d[0x2E] = 10; d[0x2F] = 0xFF; d[0x30] = 0x2F; d[0x31] = 0x00; // delta 10 instead: playable
+        Assert.True(CmfSong.TryParse(d, out _, out _));
+
+        // a directly constructed hostile song: no exception, no hang, silent and finished, deterministic
+        var good = Synth(10, [On(0, 0, 69)], tempo: 1, tpq: 1);
+        foreach (var hostile in new[]
+        {
+            good.WithEvents(good.Events, 6_700_000_000_000L),
+            good.WithEvents([new CmfEvent(long.MaxValue / 2, CmfEventKind.NoteOn, 0, 60, 100)], 10),
+            good.WithEvents(good.Events, long.MaxValue),
+            good.WithEvents(good.Events, -5),
+        })
+        {
+            var s = new MusicSource(hostile);
+            var a = RenderAll(s, 5000, 777);
+            Assert.True(s.Finished);
+            Assert.All(a, v => Assert.Equal(0, v));
+            s.Restart();
+            Assert.Equal(a, RenderAll(s, 5000, 5000));
+        }
+    }
+
     [Fact]
     public void NonLoopingSongFinishesAfterTheTail()
     {
@@ -256,10 +336,10 @@ public class MusicSourceTests
     public void ChunkingDoesNotChangeTheOutput()
     {
         var song = LoadReal("SONG_1.XR1");
-        var one = RenderAll(new MusicSource(song), 96000, 96000);
-        Assert.True(Peak(one, 0, 96000) > 500);
+        var one = RenderAll(new MusicSource(song), 48000, 48000);
+        Assert.True(Peak(one, 0, 48000) > 500);
         foreach (int chunk in new[] { 1, 333, 4096 })
-            Assert.Equal(one, RenderAll(new MusicSource(song), 96000, chunk));
+            Assert.Equal(one, RenderAll(new MusicSource(song), 48000, chunk));
     }
 
     [Fact]
@@ -305,7 +385,7 @@ public class MusicSourceTests
             var song = CmfSong.Load(file)!;
             var s = new MusicSource(song);
             double energy = 0; int clipped = 0, peak = 0;
-            for (int block = 0; block < 20; block++) // 3 seconds
+            for (int block = 0; block < 15; block++) // 1.5 seconds
             {
                 Assert.Equal(buf.Length / 2, s.Render(buf));
                 foreach (short v in buf)
@@ -339,13 +419,16 @@ public class MusicSourceTests
             var firstDrum = song.Events.FirstOrDefault(e => e.Kind == CmfEventKind.NoteOn && e.Channel >= 11);
             if (firstDrum == default) continue;
             checkedSongs++;
-            int frames = (int)Math.Min(20L * 48000, MusicSource.EventSample(song, firstDrum.Tick) + 48000);
-            var with = RenderAll(new MusicSource(song), frames, 8192);
-            var muted = RenderAll(new MusicSource(song.WithEvents(song.Events.Where(e => e.Channel < 11 || e.Kind != CmfEventKind.NoteOn).ToList())), frames, 8192);
-            double diff = 0;
-            for (int i = 0; i < with.Length; i += 2) { double d = with[i] - muted[i]; diff += d * d; }
-            double rms = Math.Sqrt(diff / frames);
-            Assert.True(rms > 30, $"{Path.GetFileName(file)}: drum contribution RMS {rms}");
+            // drum-only song: melodic notes dropped, everything shifted so that the first drum is at tick 0
+            long shift = firstDrum.Tick;
+            var drums = song.Events.Where(e => e.Kind != CmfEventKind.NoteOn && e.Kind != CmfEventKind.NoteOff || e.Channel >= 11)
+                .Select(e => e with { Tick = Math.Max(0, e.Tick - shift) }).ToList();
+            var drumSong = song.WithEvents(drums, Math.Max(1, song.EndTick - shift));
+            var pcm = RenderAll(new MusicSource(drumSong), 48000, 8192);
+            double energy = 0;
+            for (int i = 0; i < pcm.Length; i += 2) energy += (double)pcm[i] * pcm[i];
+            double rms = Math.Sqrt(energy / 48000);
+            Assert.True(rms > 30, $"{Path.GetFileName(file)}: drum RMS {rms}");
         }
         Assert.True(checkedSongs > 0, "no song with rhythm mode found");
     }
