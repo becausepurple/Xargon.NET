@@ -76,7 +76,7 @@ Invalid arguments print an error, then the usage text, and exit with code 1.
 
 Working: the three episodes' levels and map, enemies, pickups, platforms and doors, the bird and fish forms, death and checkpoints, text messages, the story and credits pages, the status bar, sound effects, saving and loading, high scores, the in-game menu, game-over screens, and the boss and episode endings.
 
-Not yet done: music and the demo preview (the menu entry does nothing).
+Not yet done: music in the game itself, with its MUSIC on/off menu setting, and the demo preview (the menu entry does nothing). The music engine (OPL2 emulation and a CMF player) exists and can be heard only through `--music` and `--music-wav`.
 
 ## Tests and tools
 
@@ -86,7 +86,7 @@ dotnet test XargonNET.Tests
 
 The tests need the game data files in `XargonNET/Assets/`.
 
-`dotnet run --project XargonNET -- <command>` runs headless inspection commands used during development, for example `--verify` (checks that the data files decode), `--census <episode>` (lists which object kinds are implemented), `--objlist` / `--findobj` (inspect level contents) and `--page`, `--popup`, `--banner` (render screens to PNG files in the current folder).
+`dotnet run --project XargonNET -- <command>` runs headless inspection commands used during development, for example `--verify` (checks that the data files decode), `--census <episode>` (lists which object kinds are implemented), `--objlist` / `--findobj` (inspect level contents) and `--page`, `--popup`, `--banner` (render screens to PNG files in the current folder). Two commands work with the music files (`SONG_<NAME>.XR<episode>`; NAME is the song id, e.g. `1`, `32`, `D`; the episode is 1-3 and defaults to 1): `--music NAME [EP] [--seconds S]` plays one song through the audio output, once, or for S seconds (looping if the song is shorter), and `--music-wav NAME [EP] FILE` renders one song to a 16-bit stereo 48 kHz WAV file. Neither opens a window.
 
 ## Layout
 
