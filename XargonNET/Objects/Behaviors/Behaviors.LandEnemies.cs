@@ -18,7 +18,7 @@ public sealed partial class Behaviors
                     return DyingTick(p, n, ObjectKind.Grunt, 10);
                 if (++p.Counter >= 10) p.Counter = 0;
                 if ((p.Counter & 1) != 0) return 0;
-                if (_w.XrRandom(20) == 0) p.Xd = 0;
+                if (_w.XrRandom(20) == 0) { p.Xd = 0; _w.PlaySound(2, Snd.Grunt); }
                 CrawlerAi(p, n, 15, 4, setYd: false);
                 return 1;
             case Msg.Draw:
@@ -33,6 +33,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy4);
                     _w.Explode1(p.X + 4, p.Y + 4, 3, 0);
                     _w.Explode1(p.X + 8, p.Y + 6, 4, 1);
                     ConsumeWeapon(z, true); // fireball passes through
@@ -55,7 +56,7 @@ public sealed partial class Behaviors
                 switch (p.State)
                 {
                     case 0: p.Counter = 0; p.Xl = 10; p.X += p.Xd * 6; mod1 = 1; break;
-                    case 27: p.Counter = 1; p.Xl = 24; p.X -= p.Xd * 14; mod1 = 1; break;
+                    case 27: _w.PlaySound(1, Snd.Biter); p.Counter = 1; p.Xl = 24; p.X -= p.Xd * 14; mod1 = 1; break;
                     case 34: p.Counter = 2; mod1 = 1; break;
                     case 36: p.State = 0; p.Counter = 0; p.Xl = 10; p.X += p.Xd * 14; mod1 = 1; break;
                 }
@@ -78,6 +79,7 @@ public sealed partial class Behaviors
             case Msg.Update:
                 if (p.State >= 4)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill3);
                     _w.AddScore(KindDefs.Get(ObjectKind.Troll).Score, p.X, p.Y);
                     _w.AddObj(ObjectKind.HitHero, p.X, p.Y, 0, 0); // hithero
                     _w.KillObj(n);
@@ -86,7 +88,10 @@ public sealed partial class Behaviors
                 if ((p.Counter & 1) != 0) return 0;
                 CrawlerAi(p, n, 20, 4);
                 if (_w.XrRandom(30) == 0 && p.Xd != 0)
+                {
                     _w.AddObj(ObjectKind.Bullet, p.X + 6 + (p.Xd > 0 ? 20 : 0), p.Y + 10, Math.Sign(p.Xd) * 6, 0);
+                    _w.PlaySound(2, Snd.EnemyFire);
+                }
                 return 1;
             case Msg.Draw:
                 _w.DrawSprite(sh + (p.Xd > 0 ? 0 : 8) + p.Counter / 4, p.X, p.Y);
@@ -96,6 +101,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy4);
                     _w.Explode1(p.X, p.Y, 3, 0);
                     _w.Explode1(p.X + 4, p.Y + 10, 3, 1);
                     ConsumeWeapon(z, true);
@@ -133,11 +139,13 @@ public sealed partial class Behaviors
                             {
                                 if (_w.StandFloor(n, -78, 0) == 0) return 0;
                                 p.State = 1; p.X -= 23;
+                                _w.PlaySound(2, Snd.Blob);
                             }
                             else
                             {
                                 if (_w.StandFloor(n, 78, 0) == 0) return 0;
                                 p.State = 2; p.X += 2;
+                                _w.PlaySound(2, Snd.Blob);
                             }
                             p.Xl = 52; p.Yl = 28; p.Y -= 15; p.Counter = 0;
                         }
@@ -173,7 +181,10 @@ public sealed partial class Behaviors
                 p.Counter = (p.Counter + 1) & 7;
                 CrawlerAi(p, n, 20, 2);
                 if (_w.XrRandom(55) == 0 && p.Xd != 0)
+                {
                     _w.AddObj(ObjectKind.Bullet, p.X - 4 + (p.Xd > 0 ? 16 : 0), p.Y + 4, p.Xd * 4, 0);
+                    _w.PlaySound(2, Snd.EnemyFire);
+                }
                 return 1;
             case Msg.Draw: _w.DrawSprite(sh + p.Counter / 2 + (p.Xd < 0 ? 4 : 0), p.X, p.Y); break;
             case Msg.Touch: if (TouchHurtPlayer(n, z, 0)) return 1; break;
@@ -192,6 +203,7 @@ public sealed partial class Behaviors
             case Msg.Update:
                 if (p.State >= 3)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill2);
                     _w.Explode1(_w.Obj(z).X, _w.Obj(z).Y, 5, 0); // z==0 in update: burst at the player
                     _w.PlayerKill(n);
                     return 1;
@@ -208,6 +220,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy3);
                     _w.Explode1(p.X, p.Y, 4, 1);
                     _w.KillObj(z); // the crust shatters any weapon, fireball included
                 }
@@ -240,6 +253,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy1);
                     if (p.State >= 3) { p.Xl = 20; p.Yl = 36; p.X += 5; p.Y -= 22; }
                     _w.Explode1(p.X + 8, p.Y + 4, 4, 1);
                     ConsumeWeapon(z, true);
@@ -261,10 +275,12 @@ public sealed partial class Behaviors
                 if (++p.Counter >= 18) p.Counter = 0;
                 if (p.State >= 2)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill2);
                     _w.AddScore(KindDefs.Get(ObjectKind.Spider).Score, p.X, p.Y);
                     _w.KillObj(n);
                 }
-                CrawlerAi(p, n, 40, 1);
+                if (_w.XrRandom(40) == 0) { _w.PlaySound(2, Snd.Spider); _w.SeekPlayer(n, out int dx, out int dy); p.Xd = dx; p.Yd = dy; }
+                if (_w.Crawl(n, p.Xd, 0) == 0) p.Xd = -p.Xd;
                 return 1;
             case Msg.Draw: _w.DrawSprite(sh + p.Counter / 2 + (p.Xd < 0 ? 9 : 0), p.X, p.Y); break;
             case Msg.Touch:
@@ -272,6 +288,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy1);
                     _w.Explode1(p.X + 30, p.Y + 4, 5, 0);
                     ConsumeWeapon(z, true);
                 }
@@ -291,6 +308,7 @@ public sealed partial class Behaviors
             case Msg.Update:
                 if (p.State >= 3)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill1);
                     _w.AddScore(KindDefs.Get(ObjectKind.Robot).Score, p.X, p.Y);
                     _w.KillObj(n);
                 }
@@ -298,7 +316,10 @@ public sealed partial class Behaviors
                 if ((p.Counter & 1) != 0) return 0;
                 CrawlerAi(p, n, 40, 4);
                 if (_w.XrRandom(50) == 0 && p.Xd != 0)
+                {
                     _w.Obj(_w.AddObj(ObjectKind.Bullet, p.X - 3 + (p.Xd > 0 ? 28 : 0), p.Y + 12, Math.Sign(p.Xd) * 4, 0)).State = 1;
+                    _w.PlaySound(2, Snd.EnemyFire);
+                }
                 return 1;
             case Msg.Draw:
                 _w.DrawSprite(sh + (p.Xd > 0 ? 0 : 4) + p.Counter / 4, p.X, p.Y);
@@ -308,6 +329,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy4);
                     _w.Explode2(n);
                     ConsumeWeapon(z, true);
                 }
@@ -363,10 +385,12 @@ public sealed partial class Behaviors
                             _w.AddObj(ObjectKind.CentExpl, fx, p.Y + 5, _w.XrRandom(7) - 3, _w.XrRandom(4) - 10);
                         _w.Explode1(_w.Obj(z).X, _w.Obj(z).Y, 4, 0);
                         _w.PlayerKill(n);
+                        _w.PlaySound(4, Snd.EnemyKill3);
                     }
                     else
                     {
                         _w.AddObj(ObjectKind.CentExpl, fx, p.Y + 5, _w.XrRandom(7) - 3, _w.XrRandom(4) - 10);
+                        _w.PlaySound(4, Snd.HitEnemy3);
                     }
                 }
                 return 1;
@@ -432,6 +456,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy1);
                     _w.Explode1(p.X, p.Y, 4, 0);
                     _w.Explode1(p.X + 8, p.Y + 4, 4, 1);
                     ConsumeWeapon(z, true);
@@ -478,11 +503,13 @@ public sealed partial class Behaviors
                         _w.Explode1(p.X, p.Y + 2, 5, 0);
                         _w.Explode1(p.X + 8, p.Y + 4, 6, 1);
                         _w.PlayerKill(n);
+                        _w.PlaySound(4, Snd.EnemyKill2);
                     }
                     else
                     {
                         _w.Explode1(p.X, p.Y + 2, 3, 0);
                         _w.Explode1(p.X + 8, p.Y + 4, 4, 1);
+                        _w.PlaySound(4, Snd.HitEnemy2);
                     }
                     ConsumeWeapon(z, true); // fireball passes through
                     p.State++;

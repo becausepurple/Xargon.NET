@@ -109,7 +109,11 @@ public sealed partial class Behaviors
             case Msg.Update:
                 if (p.State >= 2)
                 {
-                    if (p.StateCount == 0) _w.AddScore(KindDefs.Get(ObjectKind.BadFish).Score, p.X, p.Y);
+                    if (p.StateCount == 0)
+                    {
+                        _w.PlaySound(4, Snd.FishDie);
+                        _w.AddScore(KindDefs.Get(ObjectKind.BadFish).Score, p.X, p.Y);
+                    }
                     _w.Fishdo(n, p.X, p.Y + 2);
                     if (++p.StateCount >= 20) _w.KillObj(n);
                     return 1;
@@ -127,6 +131,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.State++;
+                    _w.PlaySound(4, Snd.HitEnemy3);
                     _w.Explode1(p.X, p.Y, 4, 1);
                     _w.KillObj(z); // faithful: fireball consumed too
                 }

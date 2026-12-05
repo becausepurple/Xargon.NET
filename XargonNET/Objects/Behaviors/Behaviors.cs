@@ -178,11 +178,15 @@ public sealed partial class Behaviors
     }
 
     /// <summary>One Update tick of a dying enemy's death animation: award the kind's score on the first
-    /// tick (StateCount == 0), advance StateCount, and remove the object once it reaches
+    /// tick (StateCount == 0, with the kill sound), advance StateCount, and remove the object once it reaches
     /// <paramref name="frames"/>. Always returns 1 (the object was updated).</summary>
     private int DyingTick(Obj p, int n, int kind, int frames)
     {
-        if (p.StateCount == 0) _w.AddScore(KindDefs.Get(kind).Score, p.X, p.Y);
+        if (p.StateCount == 0)
+        {
+            _w.PlaySound(4, Snd.EnemyKill3); // grunt, alien and creeper all die with snd_enemykill3
+            _w.AddScore(KindDefs.Get(kind).Score, p.X, p.Y);
+        }
         if (++p.StateCount >= frames) _w.KillObj(n);
         return 1;
     }

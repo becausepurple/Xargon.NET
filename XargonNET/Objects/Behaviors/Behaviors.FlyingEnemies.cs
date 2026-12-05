@@ -1,3 +1,4 @@
+using XargonNET.Audio;
 using XargonNET.Assets;
 
 namespace XargonNET.Objects;
@@ -48,6 +49,7 @@ public sealed partial class Behaviors
                             _w.TryMove(n, nx, ny);
                             _w.SeekPlayer(n, out int dx, out _);
                             p.Xd = dx; p.State = 0; p.Counter = 0;
+                            _w.PlaySound(1, Snd.HopperLand);
                         }
                     }
                 }
@@ -73,7 +75,7 @@ public sealed partial class Behaviors
                 if (++p.StateCount >= 4) p.StateCount = 0;
                 if (p.Xd != 0) p.SubState = p.Xd;
                 if (_w.XrRandom(20) == 0) p.Xd = p.Xd > 0 ? 0 : p.SubState;
-                if (_w.XrRandom(40) == 0) { _w.SeekPlayer(n, out int dx, out int dy); p.Xd = dx * 4; p.Yd = dy * 2; }
+                if (_w.XrRandom(40) == 0) { _w.PlaySound(1, Snd.Bee); _w.SeekPlayer(n, out int dx, out int dy); p.Xd = dx * 4; p.Yd = dy * 2; }
                 if (_w.JustMove(n, p.X + p.Xd, p.Y) == 0) p.Xd = -p.Xd;
                 _w.JustMove(n, p.X, p.Y + Ydtab4[p.StateCount] + p.Yd);
                 return 1;
@@ -98,6 +100,7 @@ public sealed partial class Behaviors
                 if (_w.JustMove(n, p.X + p.Xd, p.Y) == 0)
                 {
                     _w.AddObj(ObjectKind.HitWall, p.X + (p.Xd > 0 ? 16 : -12), p.Y, 0, 0);
+                    _w.PlaySound(2, Snd.HitWall);
                     _w.KillObj(n);
                     return 1;
                 }
@@ -141,7 +144,10 @@ public sealed partial class Behaviors
                 if (p.Xd < 0) p.SubState = 0;
                 else if (p.Xd > 0) p.SubState = 2;
                 if (_w.XrRandom(p.State != 2 ? 50 : 40) == 0 && p.Xd != 0)
+                {
                     _w.AddObj(ObjectKind.Bullet, p.X - 4 + (p.Xd > 0 ? 16 : 0), p.Y + 18, p.Xd * 3, 0);
+                    _w.PlaySound(2, Snd.XargFire);
+                }
                 return 1;
             case Msg.Draw: _w.DrawSprite(sh + p.SubState + p.State * 3, p.X, p.Y); break;
             case Msg.Touch:
@@ -152,6 +158,7 @@ public sealed partial class Behaviors
                     if (p.State == 2 && p.StateCount == 0)
                     {
                         p.StateCount = 1;
+                        _w.PlaySound(4, Snd.HitEnemy4);
                         _w.Explode1(p.X, p.Y, 5, 1);
                         ConsumeWeapon(z, true);
                     }
@@ -159,6 +166,7 @@ public sealed partial class Behaviors
                     {
                         p.Info1 = 1; p.Yd = 2; p.SubState = 1;
                         _w.AddScore(p.State == 2 ? 130 : KindDefs.Get(ObjectKind.Xargbot).Score, p.X, p.Y);
+                        _w.PlaySound(4, Snd.EnemyKill1);
                         ConsumeWeapon(z, true);
                     }
                 }
@@ -178,6 +186,7 @@ public sealed partial class Behaviors
             case Msg.Update:
                 if (p.Info1 >= 8)
                 {
+                    _w.PlaySound(4, Snd.EnemyKill1);
                     _w.AddScore(KindDefs.Get(ObjectKind.Ghoul).Score, p.X, p.Y);
                     _w.Explode2(n); _w.KillObj(n); return 1;
                 }
@@ -206,6 +215,7 @@ public sealed partial class Behaviors
                 if ((_w.KindFlags(z) & KWeapon) != 0)
                 {
                     p.Info1++;
+                    _w.PlaySound(4, Snd.HitEnemy4);
                     _w.Explode2(n);
                     ConsumeWeapon(z, true);
                 }
