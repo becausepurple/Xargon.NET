@@ -76,8 +76,8 @@ public static class PageView
             OriginY = Math.Clamp(anchor.Y, 0, Math.Max(0, Board.H * 16 - VgaScreen.Height)),
         };
         screen.Clear(248);
-        objects.DrawBack(screen, vp);
         BoardRenderer.DrawBoard(screen, vp, board, info, shapes);
+        objects.DrawBack(screen, vp);
         objects.DrawFore(screen, vp);
         if (anchor.Xd == FlagPicture)
             for (int x = 0; x < 10; x++)

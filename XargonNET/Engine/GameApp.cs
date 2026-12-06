@@ -768,8 +768,9 @@ public sealed class GameApp : IDisposable
         // drawstats() head: restore the hero palette at the end of a hurt/heal flash. Hero-kind
         // independent and before any object draw, so it also ticks for a bird/fish/map hero.
         if (inGame) _objects.HeroColorFlashPre(_screen);
-        _objects.DrawBack(_screen, _gameVp);
+        // refresh(): the tiles first, then the back objects (switches, torches, clouds) over them, then the rest.
         BoardRenderer.DrawBoard(_screen, _gameVp, _board, _assets.Info, _shapes);
+        _objects.DrawBack(_screen, _gameVp);
         // refresh(): the hero (object 0) is the last of the reverse normal pass, before front objects.
         _objects.DrawFore(_screen, _gameVp, () =>
         {
