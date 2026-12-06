@@ -31,7 +31,7 @@ public class MusicSourceTests
             .ToList();
 
     /// <summary>A synthetic song: (tick, status, d1, d2) events in tick order, then end-of-track at endTick.</summary>
-    private static CmfSong Synth(long endTick, IEnumerable<(long Tick, byte Status, byte D1, byte D2)> events, int tempo = 120, int tpq = 48)
+    private static CmfSong Synth(long endTick, IEnumerable<(long Tick, byte Status, byte D1, byte D2)> events, int tempo = 120, int tpq = 48, int clock = 96)
     {
         var music = new List<byte>();
         void Vlq(long v)
@@ -55,7 +55,7 @@ public class MusicSourceTests
         "CTMF"u8.CopyTo(d);
         d[4] = 1; d[5] = 1;
         void W(int o, int v) { d[o] = (byte)v; d[o + 1] = (byte)(v >> 8); }
-        W(6, 0x2A); W(8, 0x2A + 48); W(10, tpq); W(12, 96); W(0x24, 3); W(0x26, tempo);
+        W(6, 0x2A); W(8, 0x2A + 48); W(10, tpq); W(12, clock); W(0x24, 3); W(0x26, tempo);
         Loud.CopyTo(d, 0x2A);
         Pluck.CopyTo(d, 0x2A + 16);
         DrumPluck.CopyTo(d, 0x2A + 32);
@@ -90,15 +90,42 @@ public class MusicSourceTests
     [Fact]
     public void EventSampleIsAnExactFloorOfTheRationalTime()
     {
-        var song = Synth(10, [On(0, 0, 60)], tempo: 121, tpq: 47); // 2,880,000 / 5687 = 506.41 samples per tick
+        var song = Synth(10, [On(0, 0, 60)], clock: 94); // 48000 / 94 = 510.64 samples per tick
         Assert.Equal(0, MusicSource.EventSample(song, 0));
-        Assert.Equal(506, MusicSource.EventSample(song, 1));
-        Assert.Equal(1012, MusicSource.EventSample(song, 2)); // 1012.8: floor, not round
+        Assert.Equal(510, MusicSource.EventSample(song, 1));
+        Assert.Equal(1021, MusicSource.EventSample(song, 2)); // 1021.28: floor
         foreach (long tick in new long[] { 3, 7, 1000, 123_456_789, 1L << 40, (1L << 50) + 12345 })
-            Assert.Equal((long)(tick * (BigInteger)2_880_000 / (121 * 47)), MusicSource.EventSample(song, tick));
+            Assert.Equal((long)(tick * (BigInteger)48000 / 94), MusicSource.EventSample(song, tick));
         var real = Synth(10, [On(0, 0, 60)]);
         Assert.Equal(500, MusicSource.EventSample(real, 1)); // 96 ticks per second = 500 samples per tick
         Assert.Equal(48000, MusicSource.EventSample(real, 96));
+    }
+
+    [Fact]
+    public void TickTimeUsesTheClockNotTempoTimesTicksPerQuarter()
+    {
+        // old formula would give tick * 2,880,000 / (100 * 48) = 600 samples per tick; the clock says 500
+        var song = Synth(10, [On(0, 0, 60)], tempo: 100, tpq: 48, clock: 96);
+        foreach (long tick in new long[] { 1, 2, 7, 96, 1000, 123_457 })
+        {
+            Assert.Equal(tick * 48000 / 96, MusicSource.EventSample(song, tick));
+            Assert.NotEqual(tick * 2_880_000 / (100 * 48), MusicSource.EventSample(song, tick));
+        }
+        Assert.Equal(10 * 500, new MusicSource(song).LoopLengthSamples);
+    }
+
+    [Fact]
+    public void ClockDifferingFromTempoTimesTpqGivesTickTimesFourHundred()
+    {
+        // clock 120 = 400 samples per tick; Tempo * TPQ / 60 would be 96
+        var song = Synth(20, [On(3, 0, 69), Off(9, 0, 69)], clock: 120);
+        Assert.Equal(1200, MusicSource.EventSample(song, 3));
+        Assert.Equal(3600, MusicSource.EventSample(song, 9));
+        var s = new MusicSource(song, loop: false);
+        Assert.Equal(20 * 400, s.LoopLengthSamples);
+        var pcm = RenderAll(s, 8000, 1000);
+        Assert.True(Peak(pcm, 0, 1200) <= 2, "silent before tick 3 (sample 1200)");
+        Assert.True(Peak(pcm, 1208, 3600) > 500, "note sounds until tick 9 (sample 3600)");
     }
 
     [Fact]
@@ -121,11 +148,11 @@ public class MusicSourceTests
     [Fact]
     public void NoDriftOverManyLoops()
     {
-        foreach (var (tempo, tpq) in new[] { (120, 48), (121, 47), (97, 31) })
+        foreach (int clock in new[] { 96, 94, 61, 65535 })
         {
-            var song = Synth(10, [On(0, 0, 60)], tempo, tpq);
+            var song = Synth(10, [On(0, 0, 60)], clock: clock);
             var s = new MusicSource(song);
-            long len = (long)(10 * (BigInteger)2_880_000 / (tempo * tpq));
+            long len = (long)(10 * (BigInteger)48000 / clock);
             Assert.Equal(len, s.LoopLengthSamples);
             Assert.Equal(100_000 * len, s.LoopOriginSample(100_000));
             Assert.Equal(len, s.LoopOriginSample(1));
@@ -153,12 +180,12 @@ public class MusicSourceTests
     }
 
     [Fact]
-    public void LoopLengthFollowsTheTempoOfTheSong()
+    public void LoopLengthFollowsTheClockOfTheSong()
     {
-        var song = Synth(10, [On(5, 0, 69), Off(8, 0, 69)], tempo: 121, tpq: 47);
+        var song = Synth(10, [On(5, 0, 69), Off(8, 0, 69)], clock: 94);
         var s = new MusicSource(song);
-        long len = s.LoopLengthSamples; // floor(10 * 2,880,000 / 5687) = 5064
-        Assert.Equal(5064, len);
+        long len = s.LoopLengthSamples; // floor(10 * 48000 / 94) = 5106
+        Assert.Equal(5106, len);
         var pcm = RenderAll(s, (int)(7 * len) + 1, 1000);
         Assert.Equal(7, s.LoopCount);
         for (int k = 0; k < 7; k++)
@@ -229,20 +256,20 @@ public class MusicSourceTests
     [Fact]
     public void HostileSongsAreRejectedAtLoadAndHarmlessInTheSource()
     {
-        // tempo 1, 1 tick per quarter: a tick lasts 60 s, so 24 hours are 1440 ticks; a delta of 2000 is beyond them
-        var d = new byte[0x2A + 9];
+        // clock 1: a tick lasts 1 s, so 24 hours are 86400 ticks; a delta of 98304 is beyond them
+        var d = new byte[0x2A + 10];
         "CTMF"u8.CopyTo(d);
         d[4] = 1; d[5] = 1;
         void W(int o, int v) { d[o] = (byte)v; d[o + 1] = (byte)(v >> 8); }
-        W(6, 0x2A); W(8, 0x2A); W(10, 1); W(12, 96); W(0x24, 0); W(0x26, 1);
-        new byte[] { 0, 0x90, 60, 100, 0x8F, 0x50, 0xFF, 0x2F, 0x00 }.CopyTo(d, 0x2A); // note, then end-of-track after a delta of 2000
+        W(6, 0x2A); W(8, 0x2A); W(10, 1); W(12, 1); W(0x24, 0); W(0x26, 1);
+        new byte[] { 0, 0x90, 60, 100, 0x86, 0x80, 0x00, 0xFF, 0x2F, 0x00 }.CopyTo(d, 0x2A); // note, then end-of-track after a delta of 98304
         Assert.False(CmfSong.TryParse(d, out _, out var error));
         Assert.Contains("24 hours", error);
         d[0x2E] = 10; d[0x2F] = 0xFF; d[0x30] = 0x2F; d[0x31] = 0x00; // delta 10 instead: playable
         Assert.True(CmfSong.TryParse(d, out _, out _));
 
         // a directly constructed hostile song: no exception, no hang, silent and finished, deterministic
-        var good = Synth(10, [On(0, 0, 69)], tempo: 1, tpq: 1);
+        var good = Synth(10, [On(0, 0, 69)], clock: 1);
         foreach (var hostile in new[]
         {
             good.WithEvents(good.Events, 6_700_000_000_000L),

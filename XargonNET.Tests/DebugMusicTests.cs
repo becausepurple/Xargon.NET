@@ -104,12 +104,13 @@ public class DebugMusicTests : IDisposable
         Assert.Equal(a, b);
 
         var song = CmfSong.Load(AssetFolder.Resolve(Real(), "SONG_D.XR0"))!;
-        long expected = song.EndTick * 2_880_000L / ((long)song.Tempo * song.TicksPerQuarter) + MusicSource.TailSamples;
+        long expected = song.EndTick * 48000L / song.TicksPerSecond + MusicSource.TailSamples;
+        Assert.Equal(song.EndTick * 500L, expected - MusicSource.TailSamples); // SONG_D: tempo 100, tpq 58, clock 96
         Assert.Equal(expected, (a.Length - 44) / 4);
         Assert.Equal((uint)(expected * 4), BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(40)));
 
         string hash = Convert.ToHexString(SHA256.HashData(a.AsSpan(44, 48000 * 4)));
-        Assert.Equal("8B3ED406D7B6CC58DD6B9EB98C46727A14AE88C26983BEB1BE83E4BB21DCE9DE", hash);
+        Assert.Equal("098EBDFD08BF5B4047E5D5A3A5755181AA7F75D93D5660BCABA90455896AE614", hash);
     }
 
     // ---- invalid arguments ----

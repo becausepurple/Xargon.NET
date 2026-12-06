@@ -286,7 +286,7 @@ public class CmfSongTests
             0xFF, 0xFF, 0xFF, 0x7F, 0x3C, 0x00,
             0xFF, 0xFF, 0xFF, 0x7F, 0x3E, 0x40,
             0x00, 0xFF, 0x2F, 0x00,
-        ], ticksPerQuarter: 4800, tempo: 12000)); // a fast tick rate keeps 5.4e8 ticks inside the 24 h limit
+        ], clock: 65535)); // a fast clock keeps 5.4e8 ticks inside the 24 h limit
         Assert.Equal(16384, s.Events[0].Tick);
         Assert.Equal(16384 + 0x0FFFFFFFL, s.Events[1].Tick);
         Assert.Equal(16384 + 2 * 0x0FFFFFFFL, s.Events[2].Tick);

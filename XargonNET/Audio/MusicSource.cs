@@ -3,8 +3,9 @@ namespace XargonNET.Audio;
 /// <summary>
 /// Plays a <see cref="CmfSong"/> through an <see cref="Opl2Chip"/> as 48 kHz stereo (the mono chip output on both
 /// channels). Event times are exact: the output-sample time of a tick is
-/// floor(tick * 48000 * 60 / (Tempo * TicksPerQuarter)), computed from the tick each time in 64-bit integers (no
-/// accumulated rounding; 96 ticks per second = 500 samples per tick for every real song). An event is applied before
+/// floor(tick * 48000 / TicksPerSecond) (TicksPerSecond is the CMF header clock field; Tempo and TicksPerQuarter do not
+/// affect timing), computed from the tick each time in 64-bit integers (no accumulated rounding; 96 ticks per second =
+/// 500 samples per tick for every real song). An event is applied before
 /// the output sample at its time is generated.
 /// <para>
 /// Per output sample k the source does: (1) <see cref="CmfPlayer.CommitPendingKeyOns"/>, (2) apply the events due
@@ -28,11 +29,11 @@ public sealed class MusicSource : IAudioSource
     public const int TailSamples = 2 * SoundEngine.OutputRate;
 
     private const int BlockSamples = 512;
-    private const long SamplesPerMinute = 60L * SoundEngine.OutputRate; // 2,880,000
+    private const long SamplesPerSecond = SoundEngine.OutputRate; // 48,000
 
     private readonly CmfSong _song;
     private readonly bool _loop;
-    private readonly long _den;          // Tempo * TicksPerQuarter
+    private readonly long _den;          // TicksPerSecond (header clock, at least 1)
     private readonly long _loopLength;   // song length in output samples, at least 1
     private readonly bool _unplayable;   // ticks beyond what the exact arithmetic can take (hostile song): silent and finished
     private readonly short[] _mono = new short[BlockSamples];
@@ -54,11 +55,11 @@ public sealed class MusicSource : IAudioSource
     {
         _song = song;
         _loop = loop;
-        // A tempo of 0 is not playable; 120 is the CMF default tempo.
-        _den = (long)(song.Tempo > 0 ? song.Tempo : 120) * Math.Max(1, song.TicksPerQuarter);
+        // The reader rejects a clock of 0; a CmfSong built some other way gets 1 so the arithmetic stays defined.
+        _den = Math.Max(1, song.TicksPerSecond);
         // CmfSong.TryParse rejects songs longer than 24 hours, but a CmfSong built some other way might not be
         // bounded: beyond the limit the sample arithmetic could overflow, so such a song plays as silence.
-        long max = CmfSong.MaxTickFor(song.Tempo, song.TicksPerQuarter);
+        long max = CmfSong.MaxTickFor(song.TicksPerSecond);
         _unplayable = song.EndTick < 0 || song.EndTick > max || song.Events.Any(e => e.Tick < 0 || e.Tick > max);
         _loopLength = _unplayable ? 1 : Math.Max(1, EndSample(song.EndTick));
         StartOver();
@@ -78,9 +79,8 @@ public sealed class MusicSource : IAudioSource
 
     // ---- test hooks ----
 
-    /// <summary>Output-sample time of a tick of the song: floor(tick * 2,880,000 / (Tempo * TicksPerQuarter)), exact.</summary>
-    internal static long EventSample(CmfSong song, long tick) =>
-        Scale(tick, (long)(song.Tempo > 0 ? song.Tempo : 120) * Math.Max(1, song.TicksPerQuarter));
+    /// <summary>Output-sample time of a tick of the song: floor(tick * 48000 / TicksPerSecond), exact.</summary>
+    internal static long EventSample(CmfSong song, long tick) => Scale(tick, Math.Max(1, song.TicksPerSecond));
 
     internal long LoopLengthSamples => _loopLength;
     internal long LoopOriginSample(long loop) => loop * _loopLength;
@@ -88,9 +88,9 @@ public sealed class MusicSource : IAudioSource
     /// <summary>Output samples generated since the last start (not counting zero output after Stop or Finished).</summary>
     internal long Position { get { lock (_lock) return _cur; } }
 
-    // floor(tick * 2,880,000 / den) without overflow: tick = q * den + r, so the result is q * 2,880,000 + floor(r * 2,880,000 / den)
-    // and r * 2,880,000 < den * 2,880,000 <= 65535 * 65535 * 2.88e6 < 2^63.
-    private static long Scale(long tick, long den) => tick / den * SamplesPerMinute + tick % den * SamplesPerMinute / den;
+    // floor(tick * 48000 / den) without overflow: tick = q * den + r, so the result is q * 48000 + floor(r * 48000 / den)
+    // and r * 48000 < den * 48000 <= 65535 * 48000 < 2^63.
+    private static long Scale(long tick, long den) => tick / den * SamplesPerSecond + tick % den * SamplesPerSecond / den;
 
     private long EndSample(long tick) => Scale(tick, _den == 0 ? 1 : _den);
 
