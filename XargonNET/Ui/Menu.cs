@@ -100,7 +100,7 @@ public sealed class Menu
     public static int CursorGlyph(int tick) => 1 + (tick % 12) / 2;
 
     public void Draw(VgaScreen screen, TextRenderer text, ShapeManager shapes, int selected, int animFrame,
-                     bool granny = false, bool noise = false)
+                     bool granny = false, bool noise = false, bool music = false)
     {
         _window.Draw(screen, shapes);
 
@@ -112,6 +112,7 @@ public sealed class Menu
             // ON/OFF state of GRANNY MODE / NOISE (xargon.c:802-805; the C's uninitialised `cur` offset is 0).
             text.Draw(screen, _window.Inside, 118, 70, TextRenderer.Font6, granny ? 6 : 4, -1, granny ? "ON" : "OFF");
             text.Draw(screen, _window.Inside, 82, 78, TextRenderer.Font6, noise ? 6 : 4, -1, noise ? "ON" : "OFF");
+            text.Draw(screen, _window.Inside, 82, 86, TextRenderer.Font6, music ? 6 : 4, -1, music ? "ON" : "OFF");
         }
 
         for (int i = 0; i < _lines.Count; i++)

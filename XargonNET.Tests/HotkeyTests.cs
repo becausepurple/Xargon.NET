@@ -47,6 +47,25 @@ public class HotkeyTests
     [InlineData(SDL.Keycode.Alpha1)]
     public void OtherKeysDoNothing(SDL.Keycode key) => Assert.Equal(HotkeyAction.None, Press(new HotkeyState(), key));
 
+    [Fact]
+    public void MusicDefaultsToOn() => Assert.True(new HotkeyState().Music);
+
+    [Theory]
+    [InlineData(SDL.Keycode.Space)]
+    [InlineData(SDL.Keycode.A)]
+    [InlineData(SDL.Keycode.X)]
+    [InlineData(SDL.Keycode.F2)]
+    [InlineData(SDL.Keycode.F7)]
+    [InlineData(SDL.Keycode.Z)]
+    [InlineData(SDL.Keycode.Alpha1)]
+    [InlineData(SDL.Keycode.M)]
+    public void NoPlayKeyTogglesMusic(SDL.Keycode key)
+    {
+        var s = new HotkeyState();
+        Assert.Equal(HotkeyAction.None, Press(s, key));
+        Assert.True(s.Music);
+    }
+
     [Theory]
     [InlineData(SDL.Keycode.F1)]
     [InlineData(SDL.Keycode.S)]
@@ -290,7 +309,8 @@ public class HotkeyTests
     [Fact]
     public void GameMenuKeyMapMatchesTheC()
     {
-        Assert.Equal("RQSLIABGN", GameMenuDefs.GameKeys);
+        Assert.Equal("RQSLIABGNM", GameMenuDefs.GameKeys);
+        Assert.Equal(GameMenuAction.Music, GameMenuDefs.Map('M'));
         Assert.Equal(GameMenuAction.Return, GameMenuDefs.Map('R'));
         Assert.Equal(GameMenuAction.Quit, GameMenuDefs.Map('Q'));
         Assert.Equal(GameMenuAction.Save, GameMenuDefs.Map('S'));
@@ -310,7 +330,7 @@ public class HotkeyTests
     public void SharedMenuConstantsAreTheCStrings()
     {
         Assert.Equal(
-            "7    - GAME OPTIONS -    \r3RETURN TO GAME\r2QUIT GAME\r2SAVE GAME\r2LOAD GAME\r2INSTRUCTIONS\r2ADDITIONAL INVENTORY\r2BUY EXTRA ITEMS\r2GRANNY MODE is    \r2NOISE is    \r\r",
+            "7    - GAME OPTIONS -    \r3RETURN TO GAME\r2QUIT GAME\r2SAVE GAME\r2LOAD GAME\r2INSTRUCTIONS\r2ADDITIONAL INVENTORY\r2BUY EXTRA ITEMS\r2GRANNY MODE is    \r2NOISE is    \r2MUSIC is    \r\r",
             GameMenuDefs.GameText);
         Assert.Equal(
             "7  What would you like to buy?\r3RETURN TO GAME\r2A. HEALTH UNIT 15 EMERALDS\r2B. EXTRA LASER 10 EMERALDS\r2C. RAPID FIRE  25 EMERALDS\r2D. 1 FIREBALL   5 EMERALDS\r2E. 5 FIREBALLS 20 EMERALDS\r2F. INVINCIBLE  30 EMERALDS\r\r",
@@ -319,11 +339,11 @@ public class HotkeyTests
     }
 
     [Fact]
-    public void GameMenuGeometryIsTheCs()
+    public void GameMenuGeometryIsTheCsPlusMusicRow()
     {
         var m = GameMenuDefs.CreateGameMenu();
-        Assert.Equal(9, m.ItemCount);
-        Assert.Equal((72, 24, 176, 112), (m.Border.X, m.Border.Y, m.Border.W, m.Border.H));
+        Assert.Equal(10, m.ItemCount);
+        Assert.Equal((72, 24, 176, 128), (m.Border.X, m.Border.Y, m.Border.W, m.Border.H));
         var b = GameMenuDefs.CreateBuyMenu();
         Assert.Equal(7, b.ItemCount);
         Assert.Equal((56, 32, 208, 96), (b.Border.X, b.Border.Y, b.Border.W, b.Border.H));

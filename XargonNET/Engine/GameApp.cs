@@ -54,6 +54,7 @@ public sealed class GameApp : IDisposable
     private int _soundEpisode; // episode _sound was built for (0 = placeholder engine)
     private SoundEngine _sound = new(SampleBank.Empty); // per-episode digitised SFX, rebuilt on every episode mount
     private AudioMixer _mixer;                 // effects (+ later music) in front of the output; its Effects is swapped on a mount
+    private readonly MusicDirector _music;      // song rules (intro, level songs); swaps _mixer.Music
     private AudioOutput? _audio;                // the one SDL playback stream (null = silent), fed by _mixer
     private bool _audioTried;                   // open the device once; a failure keeps the game silent
     private readonly HotkeyState _hot = new();  // granny/noise/debug + the F7/Z streak (process-lifetime globals in the C)
@@ -62,6 +63,7 @@ public sealed class GameApp : IDisposable
     {
         _plan = plan;
         _mixer = new AudioMixer(_sound);
+        _music = new MusicDirector(s => _mixer.Music = s);
     }
 
     public bool Init()
@@ -118,6 +120,7 @@ public sealed class GameApp : IDisposable
         _assets.LoadPalette(_screen);
         _shapes = new ShapeManager(_assets.Graphics);
         _text = new TextRenderer(_shapes);
+        _music.Configure(_assetsDir, episode);
         _hints = new HintFlags(); // first_* reset only on an episode mount (open question 5 ruling)
         MountSound(episode);
     }
@@ -178,6 +181,7 @@ public sealed class GameApp : IDisposable
     {
         var menu = new Menu(MainMenuText, MainMenuKeys, 1, 8, 24, 11, 8, 24, 1);
         LoadBackdrop();
+        _music.PlayIntro(); // sb_playtune(xintrosong) on entering the main menu
         InterfaceSounds.MainMenuEntered(_liveSound); // mainmenu:868 (after loadboard/statwin, before the loop)
         int sel = 0;
         DrawMenuFrame(menu, sel, 0);
@@ -247,6 +251,7 @@ public sealed class GameApp : IDisposable
             case 'P': // PLAY NEW GAME -> the overworld map, then levels reached from it
                 FadeOut();
                 RunAdventure();
+                if (!_quit) _music.PlayIntro(); // sb_playtune(xintrosong) after play() returns
                 return MenuResult.Redraw;
             case 'I': // INSTRUCTIONS -> dotextmsg(1) (XARGON HELP, scroll form) over the menu
                 _popups.TextMessage(1, PopupStyle.Plain);
@@ -260,6 +265,7 @@ public sealed class GameApp : IDisposable
             case 'E': // EXIT (also Esc): askquit(); only Y leaves. A closed window counts as yes.
                 if (!_popups.ConfirmQuit()) return MenuResult.Continue;
                 FadeOut();
+                _music.Stop();
                 return MenuResult.Exit;
             case 'H': // HIGH SCORES -> printhi(0): the table over the menu, then rest()
                 _highScores.Show();
@@ -275,9 +281,12 @@ public sealed class GameApp : IDisposable
                 }
                 FadeOut();
                 RunAdventure(saved);
+                if (!_quit) _music.PlayIntro();
                 return MenuResult.Redraw;
             }
-            default: // DEMO-PREVIEW - not implemented yet: nothing happens (Redraw would blink the screen black)
+            default:
+                // DEMO-PREVIEW: not implemented yet, nothing happens (Redraw would blink the screen black).
+                // Hook: _music.PlayIntro() when the demo returns (xargon.c:908).
                 return MenuResult.Continue;
         }
     }
@@ -423,6 +432,7 @@ public sealed class GameApp : IDisposable
                 case GameMenuAction.Buy: HandleBuy(); break;
                 case GameMenuAction.Granny: _hot.Granny = !_hot.Granny; break;
                 case GameMenuAction.Noise: _hot.Noise = !_hot.Noise; ApplyNoise(); break;
+                case GameMenuAction.Music: _hot.Music = !_hot.Music; _music.SetEnabled(_hot.Music); break;
             }
         }
         // Closing hygiene shared with PopupWindows.Dismiss: no held key may leak into play (the Q that opened
@@ -475,7 +485,6 @@ public sealed class GameApp : IDisposable
         if (saved is null || _quit) return;
         FadeOut();
         AdoptWorld(_session.LoadSaved(saved, saved.Player)); // init_colors + setorigin inside; no p_reenter
-        // AUDIO: dolevelsong() - start the loaded map's song once the audio plan lands.
         DrawLevel();                                          // statwin/drawstats/drawboard
         FadeIn();
         _clock.Reset();
@@ -567,13 +576,13 @@ public sealed class GameApp : IDisposable
         int heroKind = _board.Objects.Count > 0 ? _board.Objects[0].Kind : 0;
         if (heroKind == ObjectKind.Tiny) { _mapHero = new MapHero(_objects, _gameVp); _player = null; } // obj_tiny
         else { _player = new Player(_objects, _gameVp); _mapHero = null; }
+        LevelSongs.Queue(_objects, _pl.Level); // dolevelsong(): every p_reenter/loadgame point; never over a pending change
     }
 
     private void HandleTransition()
     {
         string nl = _objects.NewLevel!;
         _objects.NewLevel = null; // consumed first: a failed entry must not repeat every frame
-        char c0 = nl.Length > 0 ? nl[0] : '\0';
         if (nl == "!")
         {
             // putlevelmsg(0); loadboard(map); p_reenter; donelevelmsg(): no fades (the banner covers the swap).
@@ -583,7 +592,7 @@ public sealed class GameApp : IDisposable
             _session.ApplyPendingPalette();
             AdoptWorld(w);
         }
-        else if (c0 is '#' or '*' or '&') { /* level song — Phase 7 audio */ }
+        else if (MusicDirector.IsSongMarker(nl)) _music.Apply(nl, _pl.Level);
         else
         {
             // saveboard/loadboard (tried first, silently: the screen only changes in DrawLevel), then putlevelmsg(pl.level)
@@ -603,7 +612,7 @@ public sealed class GameApp : IDisposable
     private void DrawMenuFrame(Menu menu, int sel, int frame)
     {
         DrawLevel();
-        menu.Draw(_screen, _text, _shapes, sel, frame, _hot.Granny, _hot.Noise); // the ON/OFF overlay is menuflag 2 only
+        menu.Draw(_screen, _text, _shapes, sel, frame, _hot.Granny, _hot.Noise, _hot.Music); // the ON/OFF overlay is menuflag 2 only
     }
 
     // ---- Episode selector -----------------------------------------------------------------

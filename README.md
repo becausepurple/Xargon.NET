@@ -68,7 +68,7 @@ Invalid arguments print an error, then the usage text, and exit with code 1.
 | B | Buy menu |
 | P | Pause |
 | F1 | Instructions |
-| Esc or Q | Open the in-game menu (save, load, instructions, inventory, buy, granny, noise, quit) |
+| Esc or Q | Open the in-game menu (save, load, instructions, inventory, buy, granny, noise, music, quit) |
 | Enter | Show the inventory while playing; choose in menus |
 | Enter or Space | Choose in menus, dismiss message boxes |
 
@@ -76,7 +76,7 @@ Invalid arguments print an error, then the usage text, and exit with code 1.
 
 Working: the three episodes' levels and map, enemies, pickups, platforms and doors, the bird and fish forms, death and checkpoints, text messages, the story and credits pages, the status bar, sound effects, saving and loading, high scores, the in-game menu, game-over screens, and the boss and episode endings.
 
-Not yet done: music in the game itself, with its MUSIC on/off menu setting, and the demo preview (the menu entry does nothing). The music engine (OPL2 emulation and a CMF player) exists and can be heard only through `--music` and `--music-wav`.
+Music is in the game: the intro song plays on the main menu and each level has its own song, switched at the same points as in the original (the map song is not restarted when you walk the map; song markers beginning `&`, the end-of-volume macro, are ignored). Songs start and loop with no fades; a missing or broken song file means silence. The in-game menu has a MUSIC on/off row (default on, not remembered between runs). Not yet done: the demo preview (the menu entry does nothing). The songs can also be played or rendered on their own with `--music` and `--music-wav` (see below).
 
 ## Tests and tools
 
