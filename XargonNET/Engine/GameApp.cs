@@ -251,7 +251,7 @@ public sealed class GameApp : IDisposable
             case 'P': // PLAY NEW GAME -> the overworld map, then levels reached from it
                 FadeOut();
                 RunAdventure();
-                _music.PlayIntro(); // sb_playtune(xintrosong) after play() returns
+                if (!_quit) _music.PlayIntro(); // sb_playtune(xintrosong) after play() returns
                 return MenuResult.Redraw;
             case 'I': // INSTRUCTIONS -> dotextmsg(1) (XARGON HELP, scroll form) over the menu
                 _popups.TextMessage(1, PopupStyle.Plain);
@@ -281,10 +281,12 @@ public sealed class GameApp : IDisposable
                 }
                 FadeOut();
                 RunAdventure(saved);
-                _music.PlayIntro();
+                if (!_quit) _music.PlayIntro();
                 return MenuResult.Redraw;
             }
-            default: // DEMO-PREVIEW - not implemented yet: nothing happens (hook: _music.PlayIntro() when the demo returns, xargon.c:908) (Redraw would blink the screen black)
+            default:
+                // DEMO-PREVIEW: not implemented yet, nothing happens (Redraw would blink the screen black).
+                // Hook: _music.PlayIntro() when the demo returns (xargon.c:908).
                 return MenuResult.Continue;
         }
     }
@@ -483,7 +485,6 @@ public sealed class GameApp : IDisposable
         if (saved is null || _quit) return;
         FadeOut();
         AdoptWorld(_session.LoadSaved(saved, saved.Player)); // init_colors + setorigin inside; no p_reenter
-        // AUDIO: dolevelsong() - start the loaded map's song once the audio plan lands.
         DrawLevel();                                          // statwin/drawstats/drawboard
         FadeIn();
         _clock.Reset();

@@ -46,14 +46,14 @@ public class LevelSongsTests
         return (d, opened);
     }
 
-    [Fact]
+    [AssetFact]
     public void LevelCheckpointSongIsFound()
     {
         var w = TestWorld.Load(1, "board_01");
         Assert.Equal("*song_1.xr1", LevelSongs.MarkerFor(w, 1));
     }
 
-    [Fact]
+    [AssetFact]
     public void MapFallsBackToCheckpointZeroMarker()
     {
         var w1 = TestWorld.Load(1, "MAP");
@@ -63,7 +63,7 @@ public class LevelSongsTests
         Assert.Equal("#song_0.xr2", LevelSongs.MarkerFor(w2, 127));
     }
 
-    [Fact]
+    [AssetFact]
     public void CheckpointNameThatIsABoardNeverQueuesASong()
     {
         var w = Synth(Cp(5, "board_05"));
@@ -72,7 +72,7 @@ public class LevelSongsTests
         Assert.Null(w.NewLevel);
     }
 
-    [Fact]
+    [AssetFact]
     public void NoCheckpointAndNullInsideGiveNull()
     {
         Assert.Null(LevelSongs.MarkerFor(Synth(), 3));
@@ -80,7 +80,7 @@ public class LevelSongsTests
         Assert.Null(LevelSongs.MarkerFor(Synth(Cp(3, "")), 3));
     }
 
-    [Fact]
+    [AssetFact]
     public void QueueDoesNotOverwriteAPendingChange()
     {
         var w = Synth(Cp(1, "*song_1.xr1"));
@@ -89,7 +89,7 @@ public class LevelSongsTests
         Assert.Equal("board_05", w.NewLevel);
     }
 
-    [Fact]
+    [AssetFact]
     public void QueueSetsNewLevelWhenFree()
     {
         var w = Synth(Cp(1, "*song_1.xr1"));
@@ -97,7 +97,7 @@ public class LevelSongsTests
         Assert.Equal("*song_1.xr1", w.NewLevel);
     }
 
-    [Fact]
+    [AssetFact]
     public void QueueLeavesNewLevelNullWithoutMarker()
     {
         var w = Synth(Cp(1, "level"));
@@ -112,7 +112,7 @@ public class LevelSongsTests
             new Viewport(0, 2, VgaScreen.Width, 158), pl);
     }
 
-    [Fact]
+    [AssetFact]
     public void BoardStartKeepsThePendingBoard()
     {
         var pl = new PlayerState { Health = 5, Level = LevelSession.MapLevel };
@@ -126,7 +126,7 @@ public class LevelSongsTests
         Assert.Equal("*song_5.xr1", level.Objects.NewLevel);
     }
 
-    [Fact]
+    [AssetFact]
     public void ReturnToMapQueuesTheMapSongWithTheCompletedLevelNumber()
     {
         var pl = new PlayerState { Health = 5, Level = LevelSession.MapLevel };
@@ -144,7 +144,7 @@ public class LevelSongsTests
         Assert.Equal(new[] { ("d", "0", 1) }, opened);
     }
 
-    [Fact]
+    [AssetFact]
     public void DeathRespawnQueuesTheLevelSongAgain()
     {
         var pl = new PlayerState { Health = 5, Level = LevelSession.MapLevel };

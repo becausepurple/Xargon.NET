@@ -81,8 +81,8 @@ public sealed class MusicDirector
         IAudioSource? source = null;
         try { source = _open(_assetsDir, name, episode); }
         catch (Exception) { source = null; }
-        Playing = source is null ? null : name;
-        Send(source);
+        bool sent = Send(source);
+        Playing = source is not null && sent ? name : null;
     }
 
     private void Detach()
@@ -91,9 +91,9 @@ public sealed class MusicDirector
         Send(null);
     }
 
-    private void Send(IAudioSource? source)
+    private bool Send(IAudioSource? source)
     {
-        try { _sink(source); }
-        catch (Exception) { }
+        try { _sink(source); return true; }
+        catch (Exception) { return false; }
     }
 }

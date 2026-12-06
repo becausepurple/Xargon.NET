@@ -127,6 +127,53 @@ public class MusicDirectorTests
         r.Director.SetEnabled(true);
         r.Director.Stop();
         Assert.Equal("5", r.Director.Requested);
+        Assert.Null(r.Director.Playing);
+        Assert.True(r.Director.Enabled);
+    }
+
+    [Fact]
+    public void RequestWhileDisabledStartsOnEnable()
+    {
+        var r = new Rig();
+        r.Director.SetEnabled(false);
+        r.Director.Apply("*song_5.xr1", 5);
+        Assert.Empty(r.Opened);
+        r.Director.SetEnabled(true);
+        Assert.Equal(new[] { ("d", "5", 1) }, r.Opened);
+        Assert.Equal("5", r.Director.Playing);
+    }
+
+    [Fact]
+    public void HashThatDidNotRestartIsTheSongRestartedOnEnable()
+    {
+        var r = new Rig();
+        r.Director.Apply("*song_5.xr1", 5);
+        r.Director.Apply("#song_0.xr1", 127);
+        Assert.Single(r.Opened);
+        r.Director.SetEnabled(false);
+        r.Director.SetEnabled(true);
+        Assert.Equal(("d", "0", 1), r.Opened[^1]);
+        Assert.Equal("0", r.Director.Playing);
+    }
+
+    [Fact]
+    public void ZeroEpisodeMarkerFallsBackToConfiguredEpisode()
+    {
+        Assert.Null(SongLibrary.ParseMarkerName("*song_5.xr0")!.Value.Episode);
+        var r = new Rig("d", 2);
+        r.Director.Apply("*song_5.xr0", 5);
+        Assert.Equal(new[] { ("d", "5", 2) }, r.Opened);
+    }
+
+    [Fact]
+    public void ReEnableKeepsTheEpisodeOfTheLastRequestAfterReconfigure()
+    {
+        var r = new Rig("d", 1);
+        r.Director.Apply("*song_5.xr1", 5);
+        r.Director.SetEnabled(false);
+        r.Director.Configure("d", 2);
+        r.Director.SetEnabled(true);
+        Assert.Equal(("d", "5", 1), r.Opened[^1]);
     }
 
     [Fact]
@@ -226,11 +273,10 @@ public class MusicDirectorTests
         Assert.False(MusicDirector.IsSongMarker(null));
     }
 
-    [Fact]
+    [SongFact]
     public void RealOpenerPlaysARealSong()
     {
         string dir = AssetSet.FindAssetsDir();
-        if (SongLibrary.FindPath(dir, "1", 1) is null) return;
         IAudioSource? current = null;
         var d = new MusicDirector(s => current = s);
         d.Configure(dir, 1);
