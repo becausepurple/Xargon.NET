@@ -27,7 +27,7 @@ public class MusicHeadroomTests
     }
 
     [Fact]
-    public void MusicPlusLoudestEffectDoesNotClip()
+    public void MusicPlusLoudestEffectClipReport()
     {
         string dir = AssetSet.FindAssetsDir();
         var songs = RealSongs(dir).ToList();
@@ -45,7 +45,7 @@ public class MusicHeadroomTests
             var mixer = new AudioMixer(engine) { Music = new MusicSource(song, loop: true) };
 
             var buf = new short[2048];
-            int chunks = 20 * SoundEngine.OutputRate / (buf.Length / 2);
+            int chunks = 8 * SoundEngine.OutputRate / (buf.Length / 2);
             int next = 1;
             long clipped = 0;
             int peak = 0;
@@ -70,8 +70,8 @@ public class MusicHeadroomTests
             if (clipped > 0) failing.Add($"episode {episode} song {name}: {clipped}");
             totalClipped += clipped;
         }
-        // MEASUREMENT ONLY for now: every real song clips when the loudest effects play over it (see the numbers in the
-        // test output). The plan says not to touch the AudioMixer gain without asking, so the count is reported, not asserted.
+        // REPORT-ONLY measurement, asserts nothing: every real song clips when a full-scale effect plays back-to-back over it
+        // (8 s per song). The AudioMixer gain decision is pending with the user; the mixer is deliberately not changed here.
         _out.WriteLine($"songs that clip: {failing.Count} of {songs.Count}; total clipped values {totalClipped}");
     }
 
