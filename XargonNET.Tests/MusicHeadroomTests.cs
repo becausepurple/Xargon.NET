@@ -26,7 +26,7 @@ public class MusicHeadroomTests
         if (d is not null) yield return (0, "D", d);
     }
 
-    [Fact]
+    [AssetFact]
     public void MusicPlusLoudestEffectClipReport()
     {
         string dir = AssetSet.FindAssetsDir();
@@ -75,7 +75,7 @@ public class MusicHeadroomTests
         _out.WriteLine($"songs that clip: {failing.Count} of {songs.Count}; total clipped values {totalClipped}");
     }
 
-    [Fact]
+    [AssetFact]
     public void LargestSongLoadsQuickly()
     {
         string dir = AssetSet.FindAssetsDir();
