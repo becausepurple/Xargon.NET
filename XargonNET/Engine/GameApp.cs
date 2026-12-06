@@ -430,6 +430,7 @@ public sealed class GameApp : IDisposable
                 case GameMenuAction.Buy: HandleBuy(); break;
                 case GameMenuAction.Granny: _hot.Granny = !_hot.Granny; break;
                 case GameMenuAction.Noise: _hot.Noise = !_hot.Noise; ApplyNoise(); break;
+                case GameMenuAction.Music: _hot.Music = !_hot.Music; _music.SetEnabled(_hot.Music); break;
             }
         }
         // Closing hygiene shared with PopupWindows.Dismiss: no held key may leak into play (the Q that opened
@@ -610,7 +611,7 @@ public sealed class GameApp : IDisposable
     private void DrawMenuFrame(Menu menu, int sel, int frame)
     {
         DrawLevel();
-        menu.Draw(_screen, _text, _shapes, sel, frame, _hot.Granny, _hot.Noise); // the ON/OFF overlay is menuflag 2 only
+        menu.Draw(_screen, _text, _shapes, sel, frame, _hot.Granny, _hot.Noise, _hot.Music); // the ON/OFF overlay is menuflag 2 only
     }
 
     // ---- Episode selector -----------------------------------------------------------------

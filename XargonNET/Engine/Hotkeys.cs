@@ -21,6 +21,7 @@ public sealed class HotkeyState
 {
     public bool Granny { get; set; }
     public bool Noise { get; set; } = true; // soundf=1 at start
+    public bool Music { get; set; } = true; // port addition: in-game menu MUSIC row, session-only
     public bool Debug { get; set; }
 
     /// <summary>Upper-cased code of the key the current streak counts (0 = none).</summary>

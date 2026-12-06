@@ -60,13 +60,32 @@ public class MenuTests
     }
 
     [Fact]
-    public void GameMenuWindowIsSixRows()
+    public void GameMenuWindowIsSevenRows()
     {
-        Assert.Equal(11, CrCount(GameMenuText));
-        var m = new Menu(GameMenuText, GameMenuDefs.GameKeys, 1, 9, 24, 9, 10, 24, 2);
-        Assert.Equal(96, m.Inside.H);
-        Assert.Equal((72, 24, 176, 112), (m.Border.X, m.Border.Y, m.Border.W, m.Border.H));
-        Assert.Equal((80, 32, 160, 96), (m.Inside.X, m.Inside.Y, m.Inside.W, m.Inside.H));
+        Assert.Equal(12, CrCount(GameMenuText));
+        var m = new Menu(GameMenuText, GameMenuDefs.GameKeys, 1, 10, 24, 9, 10, 24, 2);
+        Assert.Equal(112, m.Inside.H);
+        Assert.Equal((72, 24, 176, 128), (m.Border.X, m.Border.Y, m.Border.W, m.Border.H));
+        Assert.Equal((80, 32, 160, 112), (m.Inside.X, m.Inside.Y, m.Inside.W, m.Inside.H));
+    }
+
+    [Fact]
+    public void GameMenuHasTenSelectableItemsAndMusicKey()
+    {
+        Assert.Equal(10, GameMenuDefs.GameKeys.Length);
+        Assert.Equal('M', GameMenuDefs.GameKeys[9]);
+        Assert.Equal(GameMenuAction.Music, GameMenuDefs.Map('M'));
+        Assert.Equal(10, GameMenuDefs.CreateGameMenu().ItemCount);
+        Assert.StartsWith("RQSLIABGN", GameMenuDefs.GameKeys);
+        Assert.Equal(GameMenuAction.Return, GameMenuDefs.Map('R'));
+        Assert.Equal(GameMenuAction.Quit, GameMenuDefs.Map('Q'));
+        Assert.Equal(GameMenuAction.Save, GameMenuDefs.Map('S'));
+        Assert.Equal(GameMenuAction.Load, GameMenuDefs.Map('L'));
+        Assert.Equal(GameMenuAction.Instructions, GameMenuDefs.Map('I'));
+        Assert.Equal(GameMenuAction.Inventory, GameMenuDefs.Map('A'));
+        Assert.Equal(GameMenuAction.Buy, GameMenuDefs.Map('B'));
+        Assert.Equal(GameMenuAction.Granny, GameMenuDefs.Map('G'));
+        Assert.Equal(GameMenuAction.Noise, GameMenuDefs.Map('N'));
     }
 
     [Fact]
@@ -104,11 +123,11 @@ public class MenuTests
 
     private static byte Px(VgaScreen s, int x, int y) => s.Pixels[y * VgaScreen.Width + x];
 
-    private static byte[] Render(string text, int flag, bool granny, bool noise)
+    private static byte[] Render(string text, int flag, bool granny, bool noise, bool music = false)
     {
         var (screen, shapes, tr) = Fixture();
-        var m = new Menu(text, GameMenuDefs.GameKeys, 1, 9, 24, 9, 10, 24, flag);
-        m.Draw(screen, tr, shapes, 0, 0, granny, noise);
+        var m = new Menu(text, GameMenuDefs.GameKeys, 1, 10, 24, 9, 10, 24, flag);
+        m.Draw(screen, tr, shapes, 0, 0, granny, noise, music);
         return (byte[])screen.Pixels.Clone();
     }
 
@@ -155,6 +174,51 @@ public class MenuTests
     }
 
     [Fact]
+    public void MusicOverlayDrawsOnItsRowOnly()
+    {
+        const int ix = 80, iy = 32;
+        var off = Render(GameMenuText, 2, false, false, music: false);
+        var on = Render(GameMenuText, 2, false, false, music: true);
+        var baseline = Render(GameMenuText, 0, false, false);
+        // music OFF draws "OFF" (colour 4, 18px) at (82,86); ON draws "ON" (colour 6, 12px) there.
+        var dOff = DiffStats(off, baseline, ix + 82, iy + 86, 18, 6);
+        Assert.True(dOff.four > 0); Assert.Equal(0, dOff.six); Assert.Equal(0, dOff.other);
+        Assert.Equal(dOff.four + dOff.six + dOff.other, DiffAll(off, baseline, ix + 82, iy + 86, 18, 6) - dOff.outside);
+        var dOn = DiffStats(on, baseline, ix + 82, iy + 86, 12, 6);
+        Assert.True(dOn.six > 0); Assert.Equal(0, dOn.four); Assert.Equal(0, dOn.other);
+        // on vs off differ only inside the music rectangle
+        var d = DiffStats(on, off, ix + 82, iy + 86, 18, 6);
+        Assert.Equal(0, d.outside);
+        Assert.True(d.six + d.four + d.other > 0);
+        // other menu flags ignore it
+        Assert.Equal(Render(GameMenuText, 0, false, false, false), Render(GameMenuText, 0, false, false, true));
+        Assert.Equal(Render(GameMenuText, 1, false, false, false), Render(GameMenuText, 1, false, false, true));
+    }
+
+    private static int DiffAll(byte[] a, byte[] b, int rx, int ry, int rw, int rh)
+    {
+        int n = 0;
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) n++;
+        return n;
+    }
+
+    [Fact]
+    public void ExistingOverlaysUnchanged()
+    {
+        // music defaulted vs music false: identical (the parameter is optional and off by default)
+        var (s1, sh1, tr1) = Fixture();
+        var (s2, sh2, tr2) = Fixture();
+        var m1 = GameMenuDefs.CreateGameMenu(); var m2 = GameMenuDefs.CreateGameMenu();
+        m1.Draw(s1, tr1, sh1, 0, 0, true, false);
+        m2.Draw(s2, tr2, sh2, 0, 0, true, false, false);
+        Assert.Equal(s1.Pixels, s2.Pixels);
+        // granny/noise pixels are unaffected by the music flag
+        var a = Render(GameMenuText, 2, true, true, false);
+        var b = Render(GameMenuText, 2, true, true, true);
+        Assert.Equal(0, DiffStats(a, b, 80 + 82, 32 + 86, 18, 6).outside);
+    }
+
+    [Fact]
     public void OverlayOnlyForMenuFlag2()
     {
         var plain0 = Render(GameMenuText, 0, false, false);
@@ -170,7 +234,7 @@ public class MenuTests
     {
         // The cursor glyph (font shapes 1..6) uses fontcolor 8 = two-tone 6/14, never solid 14 only.
         var (screen, shapes, tr) = Fixture();
-        var m = new Menu(GameMenuText, GameMenuDefs.GameKeys, 1, 9, 24, 9, 10, 24, 0);
+        var m = new Menu(GameMenuText, GameMenuDefs.GameKeys, 1, 10, 24, 9, 10, 24, 0);
         m.Draw(screen, tr, shapes, 0, 0);
         bool has6 = false, has14 = false;
         // cursor at inside x=8..16, y = 6 + 1*8 = 14

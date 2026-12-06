@@ -365,9 +365,9 @@ public static class DebugDump
         return 0;
     }
 
-    /// <summary>--menuframe EP game|buy|quit SEL [granny] [noise] [level]: render the game menu, buy menu or the askquit
+    /// <summary>--menuframe EP game|buy|quit SEL [granny] [noise] [music] [level]: render the game menu, buy menu or the askquit
     /// box to menuframe.png, over the intro backdrop or (with "level") a live BOARD_01 frame with the HUD.</summary>
-    public static int DumpMenuFrame(int episode, string kind, int sel, bool granny, bool noise, bool overLevel = false)
+    public static int DumpMenuFrame(int episode, string kind, int sel, bool granny, bool noise, bool music = false, bool overLevel = false)
     {
         var set = AssetSet.Mount(AssetSet.FindAssetsDir(), episode);
         var screen = new VgaScreen();
@@ -395,7 +395,7 @@ public static class DebugDump
 
         if (kind == "quit") AskQuit.Render(screen, shapes, textR);
         else (kind == "buy" ? GameMenuDefs.CreateBuyMenu() : GameMenuDefs.CreateGameMenu())
-            .Draw(screen, textR, shapes, sel, 0, granny, noise);
+            .Draw(screen, textR, shapes, sel, 0, granny, noise, music);
 
         string outPath = Path.Combine(Directory.GetCurrentDirectory(), "menuframe.png");
         PngWriter.SaveScreen(outPath, screen);
