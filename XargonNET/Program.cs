@@ -132,6 +132,28 @@ if (args.Length > 0 && args[0] == "--sound")
     return DebugSound.Play(sId, sEp);
 }
 
+if (args.Length > 0 && args[0] == "--music")
+{
+    if (!DebugMusic.TryParseMusicArgs(args, out string mName, out int mEp, out double? mSecs, out string mErr))
+    {
+        Console.WriteLine(mErr);
+        Console.WriteLine(DebugMusic.Usage);
+        return 1;
+    }
+    return DebugMusic.Play(mName, mEp, mSecs);
+}
+
+if (args.Length > 0 && args[0] == "--music-wav")
+{
+    if (!DebugMusic.TryParseWavArgs(args, out string wName, out int wEp, out string wFile, out string wErr))
+    {
+        Console.WriteLine(wErr);
+        Console.WriteLine(DebugMusic.Usage);
+        return 1;
+    }
+    return DebugMusic.RenderWav(wName, wEp, wFile);
+}
+
 LaunchPlan? plan = null;
 if (args.Length > 0)
 {

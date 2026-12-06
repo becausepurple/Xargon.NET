@@ -8,7 +8,7 @@ namespace XargonNET.Audio;
 /// (game thread) and <see cref="Render"/> (audio thread) share one lock; <see cref="Render"/> is the
 /// single pull point and does not allocate.
 /// </summary>
-public sealed class SoundEngine : ISoundHost
+public sealed class SoundEngine : ISoundHost, IAudioSource
 {
     public const int OutputRate = 48000;
     /// <summary>Every sample plays at this rate: the DOS code uses DSP speed byte 96, 1,000,000 / (256 - 96).</summary>
